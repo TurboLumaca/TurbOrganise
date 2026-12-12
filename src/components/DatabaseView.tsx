@@ -16,6 +16,7 @@ import {
 } from "@dnd-kit/core";
 import { Bar, BarChart, CartesianGrid, Cell, Legend, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { Settings2, ChevronLeft, ChevronRight, Copy, FileText, GripVertical, Plus, Search, Trash2, X } from "lucide-react";
+import { usePages } from "./PagesContext";
 import { api, DbColumn, propsDiff } from "./types";
 import type { PageData } from "./PageView";
 import RowPanel from "./RowPanel";
@@ -43,7 +44,6 @@ interface RowT {
   creator?: { name: string } | null;
 }
 
-type PageLite = { id: string; title: string; icon: string | null; parentId: string | null; isDatabase: boolean };
 
 const COLORS = ["#7a0f1a", "#a4525a", "#b4561d", "#62646c", "#b4b8c6", "#8a4a52", "#9a6a30", "#55575e"];
 
@@ -61,7 +61,7 @@ export default function DatabaseView({
   onRefresh: () => void;
 }) {
   const [rows, setRows] = useState<RowT[]>([]);
-  const [allPages, setAllPages] = useState<PageLite[]>([]);
+  const { pages: allPages } = usePages();
   const [columns, setColumns] = useState<DbColumn[]>(page.databaseSchema || []);
   const [mode, setMode] = useState<ViewType>("table");
   const [members, setMembers] = useState<{ id: string; name: string }[]>([]);
@@ -146,9 +146,8 @@ export default function DatabaseView({
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }));
 
   const loadRows = useCallback(async () => {
-    const all = await api<(RowT & PageLite)[]>(`/api/pages?workspace_id=${page.workspaceId}`);
-    setAllPages(all);
-    setRows(all.filter((p) => p.parentId === page.id));
+    // solo le righe di questo database (con proprietà); l'albero leggero arriva da usePages()
+    setRows(await api<RowT[]>(`/api/pages?workspace_id=${page.workspaceId}&parent_id=${page.id}`));
   }, [page.workspaceId, page.id]);
 
   useEffect(() => { loadRows(); }, [loadRows]);
@@ -171,7 +170,8 @@ export default function DatabaseView({
     }
     await api(`/api/pages/${rowId}`, { method: "PATCH", body: JSON.stringify(data) });
     await loadRows();
-    onChanged();
+    // l'albero leggero cambia solo con titolo o icona
+    if ("title" in data || "icon" in data) onChanged();
   };
 
   const addRow = async (preset?: Record<string, unknown>) => {

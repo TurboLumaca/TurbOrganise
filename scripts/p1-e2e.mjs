@@ -153,7 +153,7 @@ try {
   // file: caricamento
   await r1.locator('input[type="file"]').setInputFiles({ name: "nota.txt", mimeType: "text/plain", buffer: Buffer.from("ciao") });
   await page.waitForTimeout(1500);
-  const rows = (await api(`/api/pages?workspace_id=${wsId}`)).filter((p) => p.parentId === ord.id);
+  const rows = await api(`/api/pages?workspace_id=${wsId}&parent_id=${ord.id}`);
   const one = rows.find((r) => r.title === "Ordine uno");
   check("telefono salvato", one.properties.Telefono === "+39 333 1234567", JSON.stringify(one.properties));
   check("file caricato", Array.isArray(one.properties.Allegati) && one.properties.Allegati[0]?.name === "nota.txt", JSON.stringify(one.properties));
@@ -202,7 +202,7 @@ try {
   const stato = { id: "col_status", name: "Stato", type: "status", options: [{ label: "Da fare", color: "#b4b8c6" }, { label: "In corso", color: "#b4561d" }, { label: "Fatto", color: "#62646c" }] };
   const tdb = await mk({ title: "Task", is_database: true, database_schema: [stato] });
   for (const t of ["R1", "R2", "R3", "R4"]) await mk({ title: t, parent_id: tdb.id, properties: { Stato: "Da fare" } });
-  const rowOrder = async () => (await api(`/api/pages?workspace_id=${wsId}`)).filter((p) => p.parentId === tdb.id).map((p) => p.title);
+  const rowOrder = async () => (await api(`/api/pages?workspace_id=${wsId}&parent_id=${tdb.id}`)).map((p) => p.title);
   await page.goto(`${base}/w/${slug}?p=${tdb.id}`, { waitUntil: "domcontentloaded" });
   await page.waitForSelector("tbody tr", { timeout: 20000 });
   await page.waitForTimeout(500);
@@ -220,7 +220,7 @@ try {
   check("selezione multipla con Shift", sel.includes("3 selezionate"), sel);
   await page.getByLabel("Imposta Stato").selectOption("Fatto");
   await page.waitForTimeout(1200);
-  const st = (await api(`/api/pages?workspace_id=${wsId}`)).filter((p) => p.parentId === tdb.id).map((p) => `${p.title}:${p.properties?.Stato}`);
+  const st = (await api(`/api/pages?workspace_id=${wsId}&parent_id=${tdb.id}`)).map((p) => `${p.title}:${p.properties?.Stato}`);
   check("azione sulle righe selezionate", JSON.stringify(st) === JSON.stringify(["R3:Da fare", "R1:Fatto", "R2:Fatto", "R4:Fatto"]), JSON.stringify(st));
   await page.keyboard.press("Escape");
   await page.waitForTimeout(200);
@@ -247,7 +247,7 @@ try {
   check("riordino schede nella board", JSON.stringify(await rowOrder()) === JSON.stringify(["R3", "R4", "R1", "R2"]), JSON.stringify(await rowOrder()));
   // R2 sotto R3 nella colonna Da fare → cambia anche lo stato
   await dragCard(card("R2"), card("R3"), (b) => b.height - 4);
-  const after = (await api(`/api/pages?workspace_id=${wsId}`)).filter((p) => p.parentId === tdb.id).map((p) => `${p.title}:${p.properties?.Stato}`);
+  const after = (await api(`/api/pages?workspace_id=${wsId}&parent_id=${tdb.id}`)).map((p) => `${p.title}:${p.properties?.Stato}`);
   check("scheda spostata su un'altra colonna nella posizione giusta", JSON.stringify(after) === JSON.stringify(["R3:Da fare", "R2:Da fare", "R4:Fatto", "R1:Fatto"]), JSON.stringify(after));
 
   // ---------- 8. Copertina, backlink, indietro/avanti ----------

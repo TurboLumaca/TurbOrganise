@@ -217,11 +217,12 @@ test("Database: schema, righe, proprietà", async (t) => {
     dbId = r.data.id;
     const g = await call(`/api/pages/${dbId}`, { jar: A.jar });
     assert.ok(Array.isArray(g.data.databaseSchema) && g.data.databaseSchema.length === 2);
-    // regressione: la LISTA (/api/pages) deve restituire databaseSchema già parsato come array
+    // F4: la lista dell'albero è LEGGERA (niente schema né proprietà); lo schema si legge dalla pagina
     const list = await call(`/api/pages?workspace_id=${wsA.id}`, { jar: A.jar });
     const dbInList = list.data.find((p) => p.id === dbId);
-    assert.ok(Array.isArray(dbInList?.databaseSchema), "lista: databaseSchema è un array parsato");
-    assert.equal(dbInList.databaseSchema.length, 2, "lista: lo schema non viene perso o sostituito");
+    assert.ok(dbInList, "database nella lista");
+    assert.equal(dbInList.databaseSchema, undefined, "lista leggera: nessuno schema");
+    assert.equal(dbInList.properties, undefined, "lista leggera: nessuna proprietà");
   });
 
   await t.test("crea riga → eredita WORKSPACE e parent=database", async () => {
@@ -240,6 +241,13 @@ test("Database: schema, righe, proprietà", async (t) => {
     const g = await call(`/api/pages/${rowId}`, { jar: A.jar });
     assert.equal(g.data.properties["Stato"], "Fatto");
     assert.equal(g.data.properties["Punti"], 5);
+  });
+
+  await t.test("F4: ?parent_id= restituisce le righe del database con proprietà", async () => {
+    const rows = await call(`/api/pages?workspace_id=${wsA.id}&parent_id=${dbId}`, { jar: A.jar });
+    assert.equal(rows.status, 200);
+    assert.ok(rows.data.length >= 1);
+    assert.ok(rows.data.every((r) => r.parentId === dbId && r.properties && typeof r.properties === "object"));
   });
 });
 

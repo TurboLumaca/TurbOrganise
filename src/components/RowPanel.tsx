@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { motion } from "motion/react";
 import { Calendar, Expand, User, X } from "lucide-react";
 import Editor from "./Editor";
+import { usePages } from "./PagesContext";
 import { api, ApiError, DbColumn, propsDiff } from "./types";
 import type { PageData } from "./PageView";
 import { COMPUTED_TYPES, EXTRA_TYPES, ExtraPropEditor, TYPE_LABEL } from "./db/props";
@@ -36,7 +37,7 @@ export default function RowPanel({
   const [row, setRow] = useState<PageData | null>(null);
   const [columns, setColumns] = useState<DbColumn[]>([]);
   const [members, setMembers] = useState<MemberT[]>([]);
-  const [pages, setPages] = useState<{ id: string; title: string; icon: string | null; parentId: string | null; isDatabase: boolean }[]>([]);
+  const { pages } = usePages();
   const [title, setTitle] = useState("");
   const [icon, setIcon] = useState("");
   const [blocks, setBlocks] = useState<PageData["content"]>([]);
@@ -65,7 +66,6 @@ export default function RowPanel({
       } catch { /* schema non accessibile */ }
     }
     api<MemberT[]>(`/api/users?workspace_id=${p.workspaceId}`).then(setMembers).catch(() => {});
-    api<typeof pages>(`/api/pages?workspace_id=${p.workspaceId}`).then(setPages).catch(() => {});
   }, [rowId]);
 
   useEffect(() => { load(); }, [load]);
@@ -92,7 +92,7 @@ export default function RowPanel({
       } else throw e;
     }
     setSavedAt(new Date());
-    onChanged();
+    if ("title" in data || "icon" in data) onChanged();
     await load();
   };
 

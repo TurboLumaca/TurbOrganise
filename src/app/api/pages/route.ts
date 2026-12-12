@@ -1,8 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { getCurrentUser } from "@/lib/auth";
-import { filterVisiblePages } from "@/lib/perm";
-import { createPage } from "@/lib/pages";
+import { createPage, visibleTo } from "@/lib/pages";
 import { z } from "zod";
 import { bodyOf, route } from "@/lib/http";
 
@@ -20,26 +19,24 @@ export async function GET(req: NextRequest) {
   });
   if (!membership) return NextResponse.json({ error: "Workspace non accessibile" }, { status: 403 });
 
+  // Elenco LEGGERO per l'albero (nessuna proprietà né schema). Con parent_id: le righe di quel database, con proprietà.
+  const parentId = req.nextUrl.searchParams.get("parent_id");
   const pages = await prisma.page.findMany({
-    where: { workspaceId: wsId, isArchived: false },
+    where: { workspaceId: wsId, isArchived: false, ...(parentId ? { parentId } : {}) },
     select: {
       id: true, parentId: true, title: true, icon: true, isDatabase: true,
       visibility: true, createdBy: true, updatedAt: true, version: true,
-      properties: true, assigneeId: true, isArchived: true, databaseSchema: true,
-      createdAt: true, sortOrder: true,
+      assigneeId: true, createdAt: true, sortOrder: true,
+      ...(parentId ? { properties: true } : {}),
       creator: { select: { name: true } },
     },
     orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
   });
-  const permIds = new Set(
-    (await prisma.pagePermission.findMany({ where: { userId: user.id } })).map((p) => p.pageId)
-  );
-  const visible = filterVisiblePages(pages, user.id, permIds);
+  const visible = await visibleTo(pages, user.id);
   return NextResponse.json(
     visible.map((p) => ({
       ...p,
-      properties: p.properties ? JSON.parse(p.properties) : null,
-      databaseSchema: p.databaseSchema ? JSON.parse(p.databaseSchema) : null,
+      ...("properties" in p ? { properties: p.properties ? JSON.parse(p.properties as string) : null } : {}),
       canWrite: p.createdBy === user.id || p.visibility === "WORKSPACE",
     }))
   );

@@ -1,5 +1,6 @@
 "use client";
 
+import { usePages } from "./PagesContext";
 import { useEffect, useRef, useState } from "react";
 import {
   CommandDialog,
@@ -59,24 +60,21 @@ export default function CommandPalette({
   const [range, setRange] = useState("");
   const [parent, setParent] = useState("");
   const [users, setUsers] = useState<{ id: string; name: string }[]>([]);
-  const [pages, setPages] = useState<{ id: string; title: string; parentId: string | null }[]>([]);
+  const { pages, reload } = usePages();
 
   // Opzioni dei filtri (autore e pagina madre) dal workspace corrente
   useEffect(() => {
     if (!open) return;
+    reload(); // l'albero può essere cambiato altrove (per es. da Claude via MCP)
     let cancelled = false;
     (async () => {
       try {
         const me = await (await fetch("/api/auth")).json();
         const ws = me?.workspaces?.[0]?.id;
         if (!ws) return;
-        const [u, p] = await Promise.all([
-          fetch(`/api/users?workspace_id=${ws}`).then((r) => (r.ok ? r.json() : [])),
-          fetch(`/api/pages?workspace_id=${ws}`).then((r) => (r.ok ? r.json() : [])),
-        ]);
+        const u = await fetch(`/api/users?workspace_id=${ws}`).then((r) => (r.ok ? r.json() : []));
         if (cancelled) return;
         setUsers(u);
-        setPages(p);
       } catch {}
     })();
     return () => { cancelled = true; };

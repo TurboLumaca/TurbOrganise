@@ -1,9 +1,10 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Download, FolderInput, Link2, MessageSquare, TriangleAlert, Undo2, X } from "lucide-react";
 import Editor from "./Editor";
 import DatabaseView from "./DatabaseView";
+import { usePages } from "./PagesContext";
 import { api, ApiError, DbColumn, EditorBlockT, PageNode } from "./types";
 import { InputDialog } from "./dialogs";
 import PageCover from "./PageCover";
@@ -46,7 +47,21 @@ const VIS_LABEL = {
 export default function PageView({ pageId, onChanged, onNavigate }: { pageId: string; onChanged: () => void; onNavigate: (q: string) => void }) {
   const [page, setPage] = useState<PageData | null>(null);
   const [error, setError] = useState("");
-  const [breadcrumb, setBreadcrumb] = useState<{ id: string; title: string; icon: string | null }[]>([]);
+  const { pages: tree } = usePages();
+  // briciole di pane dall'albero condiviso: nessuna richiesta per ogni antenato
+  const breadcrumb = useMemo(() => {
+    const chain: { id: string; title: string; icon: string | null }[] = [];
+    const seen = new Set<string>();
+    let cur = page?.parentId ?? null;
+    while (cur && !seen.has(cur)) {
+      seen.add(cur);
+      const n = tree.find((x) => x.id === cur);
+      if (!n) break;
+      chain.unshift({ id: n.id, title: n.title, icon: n.icon });
+      cur = n.parentId;
+    }
+    return chain;
+  }, [page?.parentId, tree]);
   const [title, setTitle] = useState("");
   const [icon, setIcon] = useState("");
   const [blocks, setBlocks] = useState<EditorBlockT[]>([]);
@@ -88,15 +103,6 @@ export default function PageView({ pageId, onChanged, onNavigate }: { pageId: st
       pendingRef.current = null;
       setConflictInfo(null);
       setSaveState("saved");
-      // breadcrumb risalendo i parent
-      const chain: { id: string; title: string; icon: string | null }[] = [];
-      let cur = p.parentId;
-      while (cur) {
-        const parent: PageData = await api(`/api/pages/${cur}`);
-        chain.unshift({ id: parent.id, title: parent.title, icon: parent.icon });
-        cur = parent.parentId;
-      }
-      setBreadcrumb(chain);
     } catch (e) {
       setError((e as Error).message);
     }

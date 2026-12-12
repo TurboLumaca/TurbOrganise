@@ -12,6 +12,7 @@ import HomeView from "./HomeView";
 import TrashView from "./TrashView";
 import SettingsView from "./SettingsView";
 import CommandPalette from "./CommandPalette";
+import { PagesContext } from "./PagesContext";
 import ViewErrorBoundary from "./ViewErrorBoundary";
 import { api, PageNode, UserInfo, WorkspaceInfo } from "./types";
 
@@ -82,18 +83,16 @@ export default function AppShell({
       .catch((e: Error) => setLoadError(e.message));
   }, []);
 
+  const wsId = currentWs?.id;
   const loadPages = useCallback(async () => {
+    if (!wsId) return;
     try {
-      const list = await api<{ id: string; slug: string }[]>("/api/workspaces");
-      const ws = list.find((w) => w.slug === slug);
-      if (!ws) return;
-      const nodes = await api<PageNode[]>(`/api/pages?workspace_id=${ws.id}`);
-      setPages(nodes);
+      setPages(await api<PageNode[]>(`/api/pages?workspace_id=${wsId}`));
       setLoadError("");
     } catch (e) {
       setLoadError((e as Error).message);
     }
-  }, [slug]);
+  }, [wsId]);
 
   // La vista vive nello stato del client. L'URL si aggiorna subito, senza
   // aspettare una navigazione RSC che a volte risponde 400 e si interrompe.
@@ -209,6 +208,7 @@ export default function AppShell({
   };
 
   return (
+    <PagesContext.Provider value={{ pages, reload: loadPages }}>
     <TooltipProvider>
       <MotionConfig reducedMotion="user">
       <div className="flex h-dvh flex-col overflow-hidden">
@@ -358,5 +358,6 @@ export default function AppShell({
       )}
       </MotionConfig>
     </TooltipProvider>
+    </PagesContext.Provider>
   );
 }

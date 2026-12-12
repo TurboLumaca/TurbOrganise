@@ -7,6 +7,7 @@ import { BlockNoteView } from "@blocknote/mantine";
 import { FormattingToolbarController, SuggestionMenuController, SideMenuController, useCreateBlockNote } from "@blocknote/react";
 import { useEffect, useRef, useState } from "react";
 import { ncloneDropCursor, toggleDropExtension } from "./editor/dragDrop";
+import { usePages } from "./PagesContext";
 import { api, EditorBlockT } from "./types";
 import { getEditorBridge, setEditorBridge } from "./editor/bridge";
 import { setBlockDrag } from "./editor/dragStore";
@@ -160,14 +161,15 @@ export default function BlockNoteEditor({
     });
   }, [editor, onNavigate, onComment]);
 
+  // menzioni: l'elenco pagine arriva dall'albero condiviso, senza una nuova richiesta a ogni apertura
+  const { pages: treePages } = usePages();
+  useEffect(() => {
+    bridgeRef.current.pages = treePages.filter((page) => page.id !== pageId);
+  }, [treePages, pageId]);
+
   useEffect(() => {
     if (!workspaceId) return;
     let cancelled = false;
-    api<{ id: string; title: string; icon: string | null }[]>(`/api/pages?workspace_id=${workspaceId}`)
-      .then((pages) => {
-        if (!cancelled) bridgeRef.current.pages = pages.filter((page) => page.id !== pageId);
-      })
-      .catch(() => {});
     api<{ id: string; name: string }[]>(`/api/users?workspace_id=${workspaceId}`)
       .then((users) => {
         if (!cancelled) bridgeRef.current.users = users;
