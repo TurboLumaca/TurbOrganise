@@ -38,7 +38,7 @@ export default function ProfileSection() {
 
   const logout = async () => {
     await fetch("/api/auth", { method: "DELETE" });
-    window.location.assign("/login");
+    window.location.href = "/login";
   };
 
   if (!user) return null;

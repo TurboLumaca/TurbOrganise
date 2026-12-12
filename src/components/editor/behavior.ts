@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-explicit-any -- i tipi generici di BlockNote sono dinamici (blocchi custom) */
 import { createExtension, type BlockNoteEditor } from "@blocknote/core";
 import { SuggestionMenu } from "@blocknote/core/extensions";
 import { NodeSelection } from "@tiptap/pm/state";

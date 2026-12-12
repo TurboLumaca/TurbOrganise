@@ -29,7 +29,7 @@ function CommandDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="neu-anim-content neu-panel overflow-hidden p-0 sm:max-w-lg" showClose={false}>
         <DialogTitle className="sr-only">Ricerca</DialogTitle>
-        <DialogDescription className="sr-only">Cerca pagine e apri le viste dell'app</DialogDescription>
+        <DialogDescription className="sr-only">Cerca pagine e apri le viste dell&apos;app</DialogDescription>
         <Command className="[&_[cmdk-input-wrapper]_svg]:size-5" filter={filter}>{children}</Command>
       </DialogContent>
     </Dialog>

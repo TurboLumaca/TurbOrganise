@@ -25,7 +25,7 @@ export default function LoginForm({ setup }: { setup: boolean }) {
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || `Errore ${res.status}`);
-      window.location.assign("/");
+      window.location.href = "/";
     } catch (err) {
       setError((err as Error).message);
       setBusy(false);

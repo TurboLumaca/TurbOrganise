@@ -32,7 +32,7 @@ const moved = [...ids]; const [x] = moved.splice(900, 1); moved.splice(10, 0, x)
 r = apply(moved, cur);
 t("1000 righe, uno spostamento → 1 update", r.up.size === 1 && r.ok);
 // spazio esaurito → rinumerazione completa e ordine valido
-let order = ["a", "b"]; let c = mk(order, [0, 1e-9]);
+const order = ["a", "b"]; const c = mk(order, [0, 1e-9]);
 r = apply(["a", "z", "b"], new Map([...c, ["z", undefined]]));
 t("spazio esaurito: ordine comunque valido", r.ok);
 process.exit(bad ? 1 : 0);

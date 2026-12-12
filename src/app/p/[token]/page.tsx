@@ -23,11 +23,12 @@ type PBlock = { id?: string; type?: string; props?: Record<string, unknown>; con
 
 /** Blocchi in sola lettura, in modo ricorsivo (figli di liste e toggle) e con la numerazione corretta. */
 function BlockList({ blocks, depth = 0 }: { blocks: PBlock[]; depth?: number }) {
-  let n = 0;
+  const nums: number[] = [];
+  blocks.forEach((b, i) => { nums[i] = b.type === "numberedListItem" ? (nums[i - 1] || 0) + 1 : 0; });
   return (
     <div className={depth ? "ml-5 space-y-2" : "space-y-3"}>
       {blocks.map((b, i) => {
-        n = b.type === "numberedListItem" ? n + 1 : 0;
+        const n = nums[i];
         const text = textOf(b.content);
         const key = b.id || String(i);
         const kids = Array.isArray(b.children) && b.children.length ? <BlockList blocks={b.children} depth={depth + 1} /> : null;

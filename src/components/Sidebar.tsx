@@ -114,7 +114,7 @@ function NavRow({
 /* ---------- Nodo dell'albero pagine ---------- */
 function TreeNode({
   node,
-  children,
+  childrenOf,
   depth,
   pageId,
   slug,
@@ -129,7 +129,7 @@ function TreeNode({
   onDropOn,
 }: {
   node: PageNode;
-  children: PageNode[];
+  childrenOf: Map<string | null, PageNode[]>;
   depth: number;
   pageId: string | null;
   slug: string;
@@ -157,7 +157,7 @@ function TreeNode({
     if (isBlockDragEvent(e)) return node.isDatabase ? null : "inside";
     return null;
   };
-  const kids = children.filter((c) => c.parentId === node.id);
+  const kids = childrenOf.get(node.id) ?? [];
   const active = pageId === node.id;
   const vis = node.visibility !== "WORKSPACE" ? VIS_META[node.visibility] : null;
   const href = `/w/${slug}?p=${node.id}`;
@@ -281,7 +281,7 @@ function TreeNode({
         <TreeNode
           key={k.id}
           node={k}
-          children={children}
+          childrenOf={childrenOf}
           depth={depth + 1}
           pageId={pageId}
           slug={slug}
@@ -380,7 +380,16 @@ export default function Sidebar(props: SidebarProps) {
     onChanged();
   };
 
-  const roots = useMemo(() => pages.filter((p) => !p.parentId), [pages]);
+  const childrenOf = useMemo(() => {
+    const m = new Map<string | null, PageNode[]>();
+    for (const p of pages) {
+      const k = p.parentId ?? null;
+      const a = m.get(k);
+      if (a) a.push(p); else m.set(k, [p]);
+    }
+    return m;
+  }, [pages]);
+  const roots = childrenOf.get(null) ?? [];
 
   /** Drop sulla barra: riordino/cambio genitore di una pagina, oppure blocchi dell'editor spostati nella pagina. */
   const dropOn = async (target: PageNode, zone: DropZone, e: React.DragEvent) => {
@@ -535,7 +544,7 @@ export default function Sidebar(props: SidebarProps) {
             <TreeNode
               key={n.id}
               node={n}
-              children={pages}
+              childrenOf={childrenOf}
               depth={0}
               pageId={pageId}
               slug={slug}
@@ -552,7 +561,7 @@ export default function Sidebar(props: SidebarProps) {
           ))}
           {roots.length === 0 && (
             <p className="px-1.5 text-xs leading-relaxed text-app-text3">
-              Nessuna pagina in questo workspace. Creane una con "Nuova pagina".
+              Nessuna pagina in questo workspace. Creane una con &quot;Nuova pagina&quot;.
             </p>
           )}
         </div>

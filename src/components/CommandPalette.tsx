@@ -78,6 +78,7 @@ export default function CommandPalette({
       } catch {}
     })();
     return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- reload cambia a ogni render; serve solo all apertura
   }, [open]);
 
   // Ricerca pagine via API con debounce

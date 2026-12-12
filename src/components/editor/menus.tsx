@@ -1,5 +1,7 @@
 "use client";
 
+/* eslint-disable @typescript-eslint/no-explicit-any -- i tipi generici di BlockNote sono dinamici (blocchi custom) */
+
 import { filterSuggestionItems, insertOrUpdateBlockForSlashMenu, SideMenuExtension, SuggestionMenu } from "@blocknote/core/extensions";
 import {
   AddBlockButton,

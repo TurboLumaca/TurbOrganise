@@ -243,7 +243,7 @@ try {
     await page.waitForTimeout(1200);
   };
   // R4 sopra R1 nella colonna Fatto
-  await dragCard(card("R4"), card("R1"), (b) => 4);
+  await dragCard(card("R4"), card("R1"), () => 4);
   check("riordino schede nella board", JSON.stringify(await rowOrder()) === JSON.stringify(["R3", "R4", "R1", "R2"]), JSON.stringify(await rowOrder()));
   // R2 sotto R3 nella colonna Da fare → cambia anche lo stato
   await dragCard(card("R2"), card("R3"), (b) => b.height - 4);

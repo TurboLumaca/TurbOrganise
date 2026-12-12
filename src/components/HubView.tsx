@@ -23,7 +23,7 @@ const VIS_LABEL: Record<string, string> = {
 };
 
 /** Vista globale "Le mie Task": aggrega task e pagine da tutti i workspace. */
-export default function HubView({ currentWorkspace, onOpenPage }: { currentWorkspace: WorkspaceInfo; onOpenPage: (slug: string, id: string) => void }) {
+export default function HubView({ onOpenPage }: { currentWorkspace?: WorkspaceInfo; onOpenPage: (slug: string, id: string) => void }) {
   const [assigned, setAssigned] = useState<HubItem[]>([]);
   const [created, setCreated] = useState<HubItem[]>([]);
 

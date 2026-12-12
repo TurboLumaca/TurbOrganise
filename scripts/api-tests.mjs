@@ -258,7 +258,7 @@ test("Commenti con @menzione, versioni, cestino", async (t) => {
 
   await t.test("commento con @menzione genera notifica 🔔 (nome composto)", async () => {
     // B viene aggiunto al workspace di A, poi A lo menziona nel commento
-    const B = await guestLogin(`cmtb-${stamp}@example.com`, `Reviewer ${stamp}`);
+    await guestLogin(`cmtb-${stamp}@example.com`, `Reviewer ${stamp}`);
     const inv = await call("/api/users", { method: "POST", jar: A.jar, body: { workspace_id: wsA.id, email: `cmtb-${stamp}@example.com` } });
     assert.equal(inv.status, 200, "invito B nel workspace");
     const c = await call(`/api/pages/${page}/comments`, { method: "POST", jar: A.jar, body: { body: `@Reviewer ${stamp} questo è un test di menzione` } });

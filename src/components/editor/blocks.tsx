@@ -73,6 +73,230 @@ function UrlPrompt({ placeholder, onSubmit, testId }: { placeholder: string; onS
   );
 }
 
+
+// Props dei blocchi custom: i componenti con hook vivono fuori da `render` (regola rules-of-hooks).
+type ViewProps = {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  block: any;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  editor: any;
+};
+
+function BookmarkView({ block, editor }: ViewProps) {
+  const [loading, setLoading] = useState(false);
+  const p = block.props;
+  const load = async (url: string) => {
+    setLoading(true);
+    let preview: Preview | null = null;
+    try {
+      const res = await fetch(`/api/link-preview?url=${encodeURIComponent(url)}`);
+      if (res.ok) preview = await res.json();
+    } catch {}
+    setLoading(false);
+    let host = url;
+    try { host = new URL(url).hostname; } catch {}
+    editor.updateBlock(block, {
+      props: {
+        url,
+        title: preview?.title || host,
+        description: preview?.description || "",
+        image: preview?.image || "",
+        site: preview?.site || host,
+      },
+    } as never);
+  };
+  if (!p.url) {
+    return (
+      <div className="nclone-embed nclone-embed-empty" contentEditable={false}>
+        <span>🔖 Segnalibro</span>
+        {loading ? <span>Caricamento anteprima…</span> : (
+          <UrlPrompt testId="bookmark-url" placeholder="Incolla un link" onSubmit={(url) => void load(/^https?:\/\//i.test(url) ? url : `https://${url}`)} />
+        )}
+      </div>
+    );
+  }
+  return (
+    <a className="nclone-bookmark" href={p.url} target="_blank" rel="noreferrer noopener" contentEditable={false} data-testid="bookmark-card">
+      <span className="nclone-bookmark-text">
+        <span className="nclone-bookmark-title">{p.title || p.url}</span>
+        {p.description && <span className="nclone-bookmark-desc">{p.description}</span>}
+        <span className="nclone-bookmark-url">{p.site || p.url}</span>
+      </span>
+      {p.image && /^https?:\/\//.test(p.image) && (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img src={p.image} alt="" referrerPolicy="no-referrer" />
+      )}
+    </a>
+  );
+}
+
+function EquationView({ block, editor }: ViewProps) {
+  const [editing, setEditing] = useState(!block.props.latex);
+  const [draft, setDraft] = useState(block.props.latex);
+  const html = useMemo(() => {
+    try {
+      return katex.renderToString(block.props.latex || "\\text{Equazione vuota}", { displayMode: true, throwOnError: false });
+    } catch {
+      return "";
+    }
+  }, [block.props.latex]);
+  const save = () => {
+    editor.updateBlock(block, { props: { latex: draft } } as never);
+    setEditing(false);
+  };
+  return (
+    <div className="nclone-equation" contentEditable={false} data-testid="equation-block">
+      {editing && editor.isEditable ? (
+        <div className="nclone-equation-edit">
+          <textarea
+            data-testid="equation-input"
+            autoFocus
+            value={draft}
+            placeholder="E = mc^2"
+            onChange={(e) => setDraft(e.target.value)}
+            onKeyDown={(e) => {
+              e.stopPropagation();
+              if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); save(); }
+              if (e.key === "Escape") { setDraft(block.props.latex); setEditing(false); }
+            }}
+          />
+          <button type="button" onClick={save}>Fatto</button>
+        </div>
+      ) : null}
+      <div
+        className="nclone-equation-render"
+        role="button"
+        tabIndex={0}
+        onClick={() => { setDraft(block.props.latex); setEditing(true); }}
+        dangerouslySetInnerHTML={{ __html: html }}
+      />
+    </div>
+  );
+}
+
+function TocView({ editor }: ViewProps) {
+  const [headings, setHeadings] = useState<Heading[]>(() => collectHeadings(editor.document));
+  useEditorChange(() => setHeadings(collectHeadings(editor.document)), editor);
+  return (
+    <nav className="nclone-toc" contentEditable={false} data-testid="toc-block">
+      {headings.length === 0 ? (
+        <span className="nclone-toc-empty">Aggiungi dei titoli per creare l&apos;indice.</span>
+      ) : (
+        headings.map((h) => (
+          <button
+            key={h.id}
+            type="button"
+            style={{ paddingLeft: (h.level - 1) * 16 }}
+            onClick={() => {
+              const el = document.querySelector(`[data-id="${h.id}"]`);
+              el?.scrollIntoView({ behavior: "smooth", block: "start" });
+              try { editor.setTextCursorPosition(h.id, "end"); } catch {}
+            }}
+          >
+            {h.text || "Titolo senza testo"}
+          </button>
+        ))
+      )}
+    </nav>
+  );
+}
+
+function ButtonView({ block, editor }: ViewProps) {
+  const [open, setOpen] = useState(false);
+  const [label, setLabel] = useState(block.props.label);
+  const [action, setAction] = useState(block.props.action);
+  const [payload, setPayload] = useState(block.props.payload);
+  const run = async () => {
+    const p = block.props;
+    if (p.action === "link") {
+      if (/^https?:\/\//i.test(p.payload)) window.open(p.payload, "_blank", "noopener,noreferrer");
+      return;
+    }
+    if (p.action === "page") {
+      const bridge = getEditorBridge(editor);
+      const created = await bridge?.createSubpage();
+      if (created) {
+        editor.insertBlocks([{ type: "pageRef", props: { pageId: created.id, title: created.title, icon: "📄" } } as never], block, "after");
+      }
+      return;
+    }
+    const lines = (p.payload || "").split("\n").filter((l: string) => l.trim());
+    const blocks = (lines.length ? lines : [""]).map((line: string) => {
+      const m = line.match(/^\[\s?\]\s*(.*)$/);
+      if (m) return { type: "checkListItem", content: m[1] };
+      const b = line.match(/^[-*]\s+(.*)$/);
+      if (b) return { type: "bulletListItem", content: b[1] };
+      const h = line.match(/^(#{1,3})\s+(.*)$/);
+      if (h) return { type: "heading", props: { level: h[1].length }, content: h[2] };
+      return { type: "paragraph", content: line };
+    });
+    editor.insertBlocks(blocks as never, block, "after");
+  };
+  return (
+    <div className="nclone-nbutton" contentEditable={false}>
+      <button type="button" className="nclone-nbutton-main" data-testid="nbutton" onClick={() => void run()}>
+        ▶ {block.props.label || "Pulsante"}
+      </button>
+      {editor.isEditable && (
+        <button type="button" className="nclone-nbutton-cfg" title="Configura pulsante" data-testid="nbutton-config" onClick={() => setOpen((v) => !v)}>
+          ⚙
+        </button>
+      )}
+      {open && (
+        <div className="nclone-nbutton-panel" onKeyDown={(e) => e.stopPropagation()}>
+          <label>Nome<input data-testid="nbutton-label" value={label} onChange={(e) => setLabel(e.target.value)} /></label>
+          <label>
+            Azione
+            <select data-testid="nbutton-action" value={action} onChange={(e) => setAction(e.target.value)}>
+              {BUTTON_ACTIONS.map((a) => <option key={a.id} value={a.id}>{a.label}</option>)}
+            </select>
+          </label>
+          {action !== "page" && (
+            <label>
+              {action === "link" ? "URL" : "Blocchi (uno per riga: «- », «[] », «# » sono riconosciuti)"}
+              <textarea data-testid="nbutton-payload" value={payload} rows={action === "link" ? 1 : 4} onChange={(e) => setPayload(e.target.value)} />
+            </label>
+          )}
+          <button
+            type="button"
+            data-testid="nbutton-save"
+            onClick={() => {
+              editor.updateBlock(block, { props: { label, action, payload } } as never);
+              setOpen(false);
+            }}
+          >
+            Salva
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function SyncedView({ block, editor }: ViewProps) {
+  const [copied, setCopied] = useState(false);
+  if (!block.props.syncId) return <div className="nclone-synced-empty">Blocco sincronizzato vuoto.</div>;
+  return (
+    <div className="nclone-synced" contentEditable={false} data-testid="synced-block">
+      <div className="nclone-synced-bar">
+        <span>⟳ Blocco sincronizzato</span>
+        <button
+          type="button"
+          data-testid="synced-copy"
+          onClick={() => {
+            localStorage.setItem(SYNC_CLIPBOARD_KEY, block.props.syncId);
+            setCopied(true);
+            setTimeout(() => setCopied(false), 1500);
+          }}
+        >
+          {copied ? "Copiato" : "Copia per sincronizzare"}
+        </button>
+      </div>
+      <SyncedInner syncId={block.props.syncId} editable={editor.isEditable} />
+    </div>
+  );
+}
+
 export const embedBlock = createReactBlockSpec(
   { type: "embed", propSchema: { url: { default: "" }, height: { default: 360 } }, content: "none" },
   {
@@ -132,53 +356,7 @@ export const bookmarkBlock = createReactBlockSpec(
     toExternalHTML: ({ block }) => (
       <p><a href={block.props.url}>{block.props.title || block.props.url}</a>{block.props.description ? ` — ${block.props.description}` : ""}</p>
     ),
-    render: ({ block, editor }) => {
-      const [loading, setLoading] = useState(false);
-      const p = block.props;
-      const load = async (url: string) => {
-        setLoading(true);
-        let preview: Preview | null = null;
-        try {
-          const res = await fetch(`/api/link-preview?url=${encodeURIComponent(url)}`);
-          if (res.ok) preview = await res.json();
-        } catch {}
-        setLoading(false);
-        let host = url;
-        try { host = new URL(url).hostname; } catch {}
-        editor.updateBlock(block, {
-          props: {
-            url,
-            title: preview?.title || host,
-            description: preview?.description || "",
-            image: preview?.image || "",
-            site: preview?.site || host,
-          },
-        } as never);
-      };
-      if (!p.url) {
-        return (
-          <div className="nclone-embed nclone-embed-empty" contentEditable={false}>
-            <span>🔖 Segnalibro</span>
-            {loading ? <span>Caricamento anteprima…</span> : (
-              <UrlPrompt testId="bookmark-url" placeholder="Incolla un link" onSubmit={(url) => void load(/^https?:\/\//i.test(url) ? url : `https://${url}`)} />
-            )}
-          </div>
-        );
-      }
-      return (
-        <a className="nclone-bookmark" href={p.url} target="_blank" rel="noreferrer noopener" contentEditable={false} data-testid="bookmark-card">
-          <span className="nclone-bookmark-text">
-            <span className="nclone-bookmark-title">{p.title || p.url}</span>
-            {p.description && <span className="nclone-bookmark-desc">{p.description}</span>}
-            <span className="nclone-bookmark-url">{p.site || p.url}</span>
-          </span>
-          {p.image && /^https?:\/\//.test(p.image) && (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img src={p.image} alt="" referrerPolicy="no-referrer" />
-          )}
-        </a>
-      );
-    },
+    render: (props) => <BookmarkView {...props} />,
   },
 );
 
@@ -189,49 +367,7 @@ export const equationBlock = createReactBlockSpec(
   { type: "equation", propSchema: { latex: { default: "" } }, content: "none" },
   {
     toExternalHTML: ({ block }) => <pre><code className="language-math">{block.props.latex}</code></pre>,
-    render: ({ block, editor }) => {
-      const [editing, setEditing] = useState(!block.props.latex);
-      const [draft, setDraft] = useState(block.props.latex);
-      const html = useMemo(() => {
-        try {
-          return katex.renderToString(block.props.latex || "\\text{Equazione vuota}", { displayMode: true, throwOnError: false });
-        } catch {
-          return "";
-        }
-      }, [block.props.latex]);
-      const save = () => {
-        editor.updateBlock(block, { props: { latex: draft } } as never);
-        setEditing(false);
-      };
-      return (
-        <div className="nclone-equation" contentEditable={false} data-testid="equation-block">
-          {editing && editor.isEditable ? (
-            <div className="nclone-equation-edit">
-              <textarea
-                data-testid="equation-input"
-                autoFocus
-                value={draft}
-                placeholder="E = mc^2"
-                onChange={(e) => setDraft(e.target.value)}
-                onKeyDown={(e) => {
-                  e.stopPropagation();
-                  if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); save(); }
-                  if (e.key === "Escape") { setDraft(block.props.latex); setEditing(false); }
-                }}
-              />
-              <button type="button" onClick={save}>Fatto</button>
-            </div>
-          ) : null}
-          <div
-            className="nclone-equation-render"
-            role="button"
-            tabIndex={0}
-            onClick={() => { setDraft(block.props.latex); setEditing(true); }}
-            dangerouslySetInnerHTML={{ __html: html }}
-          />
-        </div>
-      );
-    },
+    render: (props) => <EquationView {...props} />,
   },
 );
 
@@ -254,32 +390,7 @@ export const tocBlock = createReactBlockSpec(
     toExternalHTML: ({ editor }) => (
       <ul>{collectHeadings(editor.document).map((h) => <li key={h.id}>{h.text}</li>)}</ul>
     ),
-    render: ({ editor }) => {
-      const [headings, setHeadings] = useState<Heading[]>(() => collectHeadings(editor.document));
-      useEditorChange(() => setHeadings(collectHeadings(editor.document)), editor);
-      return (
-        <nav className="nclone-toc" contentEditable={false} data-testid="toc-block">
-          {headings.length === 0 ? (
-            <span className="nclone-toc-empty">Aggiungi dei titoli per creare l&apos;indice.</span>
-          ) : (
-            headings.map((h) => (
-              <button
-                key={h.id}
-                type="button"
-                style={{ paddingLeft: (h.level - 1) * 16 }}
-                onClick={() => {
-                  const el = document.querySelector(`[data-id="${h.id}"]`);
-                  el?.scrollIntoView({ behavior: "smooth", block: "start" });
-                  try { editor.setTextCursorPosition(h.id, "end"); } catch {}
-                }}
-              >
-                {h.text || "Titolo senza testo"}
-              </button>
-            ))
-          )}
-        </nav>
-      );
-    },
+    render: (props) => <TocView {...props} />,
   },
 );
 
@@ -304,77 +415,7 @@ export const buttonBlock = createReactBlockSpec(
   },
   {
     toExternalHTML: ({ block }) => <p>[{block.props.label}]</p>,
-    render: ({ block, editor }) => {
-      const [open, setOpen] = useState(false);
-      const [label, setLabel] = useState(block.props.label);
-      const [action, setAction] = useState(block.props.action);
-      const [payload, setPayload] = useState(block.props.payload);
-      const run = async () => {
-        const p = block.props;
-        if (p.action === "link") {
-          if (/^https?:\/\//i.test(p.payload)) window.open(p.payload, "_blank", "noopener,noreferrer");
-          return;
-        }
-        if (p.action === "page") {
-          const bridge = getEditorBridge(editor);
-          const created = await bridge?.createSubpage();
-          if (created) {
-            editor.insertBlocks([{ type: "pageRef", props: { pageId: created.id, title: created.title, icon: "📄" } } as never], block, "after");
-          }
-          return;
-        }
-        const lines = (p.payload || "").split("\n").filter((l) => l.trim());
-        const blocks = (lines.length ? lines : [""]).map((line) => {
-          const m = line.match(/^\[\s?\]\s*(.*)$/);
-          if (m) return { type: "checkListItem", content: m[1] };
-          const b = line.match(/^[-*]\s+(.*)$/);
-          if (b) return { type: "bulletListItem", content: b[1] };
-          const h = line.match(/^(#{1,3})\s+(.*)$/);
-          if (h) return { type: "heading", props: { level: h[1].length }, content: h[2] };
-          return { type: "paragraph", content: line };
-        });
-        editor.insertBlocks(blocks as never, block, "after");
-      };
-      return (
-        <div className="nclone-nbutton" contentEditable={false}>
-          <button type="button" className="nclone-nbutton-main" data-testid="nbutton" onClick={() => void run()}>
-            ▶ {block.props.label || "Pulsante"}
-          </button>
-          {editor.isEditable && (
-            <button type="button" className="nclone-nbutton-cfg" title="Configura pulsante" data-testid="nbutton-config" onClick={() => setOpen((v) => !v)}>
-              ⚙
-            </button>
-          )}
-          {open && (
-            <div className="nclone-nbutton-panel" onKeyDown={(e) => e.stopPropagation()}>
-              <label>Nome<input data-testid="nbutton-label" value={label} onChange={(e) => setLabel(e.target.value)} /></label>
-              <label>
-                Azione
-                <select data-testid="nbutton-action" value={action} onChange={(e) => setAction(e.target.value)}>
-                  {BUTTON_ACTIONS.map((a) => <option key={a.id} value={a.id}>{a.label}</option>)}
-                </select>
-              </label>
-              {action !== "page" && (
-                <label>
-                  {action === "link" ? "URL" : "Blocchi (uno per riga: «- », «[] », «# » sono riconosciuti)"}
-                  <textarea data-testid="nbutton-payload" value={payload} rows={action === "link" ? 1 : 4} onChange={(e) => setPayload(e.target.value)} />
-                </label>
-              )}
-              <button
-                type="button"
-                data-testid="nbutton-save"
-                onClick={() => {
-                  editor.updateBlock(block, { props: { label, action, payload } } as never);
-                  setOpen(false);
-                }}
-              >
-                Salva
-              </button>
-            </div>
-          )}
-        </div>
-      );
-    },
+    render: (props) => <ButtonView {...props} />,
   },
 );
 
@@ -453,28 +494,6 @@ export const syncedBlock = createReactBlockSpec(
   { type: "synced", propSchema: { syncId: { default: "" } }, content: "none" },
   {
     toExternalHTML: () => <p />,
-    render: ({ block, editor }) => {
-      const [copied, setCopied] = useState(false);
-      if (!block.props.syncId) return <div className="nclone-synced-empty">Blocco sincronizzato vuoto.</div>;
-      return (
-        <div className="nclone-synced" contentEditable={false} data-testid="synced-block">
-          <div className="nclone-synced-bar">
-            <span>⟳ Blocco sincronizzato</span>
-            <button
-              type="button"
-              data-testid="synced-copy"
-              onClick={() => {
-                localStorage.setItem(SYNC_CLIPBOARD_KEY, block.props.syncId);
-                setCopied(true);
-                setTimeout(() => setCopied(false), 1500);
-              }}
-            >
-              {copied ? "Copiato" : "Copia per sincronizzare"}
-            </button>
-          </div>
-          <SyncedInner syncId={block.props.syncId} editable={editor.isEditable} />
-        </div>
-      );
-    },
+    render: (props) => <SyncedView {...props} />,
   },
 );

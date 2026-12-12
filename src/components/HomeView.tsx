@@ -41,10 +41,8 @@ export default function HomeView({
   // Il saluto dipende dall'ora locale: si calcola solo dopo il montaggio per non rompere l'idratazione.
   const [hello, setHello] = useState("Ciao");
   useEffect(() => {
-    /* eslint-disable react-hooks/set-state-in-effect */
     setHello(greeting());
     try { setFavs(JSON.parse(localStorage.getItem("nclone-favs") || "[]")); } catch { setFavs([]); }
-    /* eslint-enable react-hooks/set-state-in-effect */
   }, []);
 
   const recent = useMemo(

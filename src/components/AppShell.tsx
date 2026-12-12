@@ -204,7 +204,7 @@ export default function AppShell({
 
   const openPage = (targetSlug: string, id: string) => {
     if (targetSlug === slug) navigate(`?p=${id}`);
-    else window.location.assign(`/w/${targetSlug}?p=${id}`);
+    else window.location.href = `/w/${targetSlug}?p=${id}`;
   };
 
   return (
@@ -284,7 +284,7 @@ export default function AppShell({
           pageId={pageId}
           view={view}
           onNavigate={navigate}
-          onSwitchWorkspace={(s) => window.location.assign(`/w/${s}`)}
+          onSwitchWorkspace={(s) => { window.location.href = `/w/${s}`; }}
           onCreatePage={createPage}
           onChanged={loadPages}
         />
@@ -299,7 +299,7 @@ export default function AppShell({
             pageId={pageId}
             view={view}
             onNavigate={navigate}
-            onSwitchWorkspace={(s) => window.location.assign(`/w/${s}`)}
+            onSwitchWorkspace={(s) => { window.location.href = `/w/${s}`; }}
             onCreatePage={createPage}
             onChanged={loadPages}
           />
@@ -346,7 +346,7 @@ export default function AppShell({
               <li className="flex justify-between gap-4"><span>Cerca titoli e testo</span><kbd className="neu-badge jv-num">{shortcut}</kbd></li>
               <li className="flex justify-between gap-4"><span>Apri o chiudi la barra</span><kbd className="neu-badge jv-num">{shortcut.startsWith("⌘") ? "⌘\\" : "Ctrl \\"}</kbd></li>
               <li className="flex justify-between gap-4"><span>Muoviti tra le pagine</span><kbd className="neu-badge jv-num">↑ ↓</kbd></li>
-              <li className="flex justify-between gap-4"><span>Comandi nell'editor</span><kbd className="neu-badge jv-num">/</kbd></li>
+              <li className="flex justify-between gap-4"><span>Comandi nell&apos;editor</span><kbd className="neu-badge jv-num">/</kbd></li>
               <li className="flex justify-between gap-4"><span>Chiudi pannelli</span><kbd className="neu-badge jv-num">Esc</kbd></li>
               <li className="flex justify-between gap-4"><span>Questa lista</span><kbd className="neu-badge jv-num">?</kbd></li>
             </ul>

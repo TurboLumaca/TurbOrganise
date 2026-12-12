@@ -82,7 +82,7 @@ export const PATCH = route(async (req: NextRequest, ctx: Ctx) => {
   if (!(await canWritePage(id, user))) return NextResponse.json({ error: "Accesso negato" }, { status: 403 });
 
   const body = await bodyOf(req, PatchBody);
-  const { title, icon, content, properties, databaseSchema, databaseViews, coverUrl, visibility, assigneeId, parentId, expectedVersion, force, publicShare } = body;
+  const { title, icon, content, properties, databaseSchema, databaseViews, coverUrl, visibility, assigneeId, parentId, expectedVersion, force } = body;
 
   if (parentId) {
     if (parentId === id) return NextResponse.json({ error: "Non puoi spostare una pagina dentro se stessa" }, { status: 400 });

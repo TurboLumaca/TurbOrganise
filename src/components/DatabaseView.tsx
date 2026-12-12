@@ -275,7 +275,6 @@ export default function DatabaseView({
     const ids = [...selected];
     await Promise.all(
       ids.map((id) => {
-        const r = rows.find((x) => x.id === id);
         return api(`/api/pages/${id}`, { method: "PATCH", body: JSON.stringify({ propertiesPatch: { [col.id]: value } }) });
       })
     );
