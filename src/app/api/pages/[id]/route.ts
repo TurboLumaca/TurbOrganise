@@ -7,6 +7,7 @@ import { getCurrentUser } from "@/lib/auth";
 import { duplicateName } from "@/lib/db-schema";
 import { canReadPage, canWritePage } from "@/lib/perm";
 import { ConflictError, archiveTree, snapshotVersion, updatePageLocked } from "@/lib/pages";
+import { purgeOrphanFiles } from "@/lib/files";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -162,6 +163,9 @@ export const PATCH = route(async (req: NextRequest, ctx: Ctx) => {
   if (contentChanged && finalContent) {
     await snapshotVersion(id, finalContent, updated.properties, user.id, 10 * 60 * 1000);
   }
+
+  // file non più citati da nessuna parte: si liberano (limite del piano gratuito di Neon)
+  if (contentChanged || properties !== undefined || propsPatch || coverUrl !== undefined) await purgeOrphanFiles(id).catch(() => 0);
 
   if (body.publicShare === true) {
     const token = randomBytes(16).toString("hex");

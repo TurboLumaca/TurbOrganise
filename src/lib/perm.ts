@@ -48,3 +48,21 @@ export function filterVisiblePages<T extends { visibility: string; createdBy: st
     return true;
   });
 }
+
+/** Come canWritePage, ma per molte pagine con 2 sole query (riordino di centinaia di righe). */
+export async function canWriteMany(pageIds: string[], user: UserRef): Promise<boolean> {
+  if (pageIds.length === 0) return true;
+  const pages = await prisma.page.findMany({ where: { id: { in: pageIds } }, include: { permissions: true } });
+  if (pages.length !== new Set(pageIds).size) return false;
+  const wsIds = [...new Set(pages.map((p) => p.workspaceId))];
+  const members = new Set(
+    (await prisma.workspaceMember.findMany({ where: { userId: user.id, workspaceId: { in: wsIds } } })).map((m) => m.workspaceId)
+  );
+  return pages.every((p) => {
+    if (p.isArchived) return false;
+    if (p.createdBy === user.id) return true;
+    if (p.visibility === "PRIVATE") return false;
+    if (p.visibility === "RESTRICTED") return p.permissions.some((x) => x.userId === user.id && x.accessLevel === "EDITOR");
+    return members.has(p.workspaceId);
+  });
+}

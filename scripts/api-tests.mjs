@@ -719,6 +719,76 @@ test("Revisione: cestino ricorsivo, blocco ottimistico, SSRF", async (t) => {
     assert.equal(back.properties.Urgenza, "Alta", "dopo la rinomina i valori seguono la colonna");
   });
 
+  await t.test("F9: la ricerca cerca nel testo (plainText), non nel JSON, e non perde i risultati più vecchi", async () => {
+    const block = (txt) => [{ id: `b${Math.random().toString(36).slice(2, 8)}`, type: "paragraph", props: {}, content: [{ type: "text", text: txt, styles: {} }], children: [] }];
+    const old = await mk("Archivio antico", undefined, { content: block("la parola type compare davvero qui") });
+    await new Promise((r) => setTimeout(r, 30));
+    for (let b = 0; b < 8; b++) await Promise.all(Array.from({ length: 40 }, (_, i) => mk(`Rumore ${b}-${i}`, undefined, { content: block("testo qualsiasi") })));
+    const r = await call(`/api/search?q=type&workspace_id=${ws.id}`, { jar: A.jar });
+    assert.equal(r.status, 200);
+    assert.deepEqual(r.data.map((x) => x.id), [old], "solo la pagina con il testo vero, anche se ci sono 320 pagine più nuove con la chiave JSON 'type'");
+    assert.match(r.data[0].snippet, /type/);
+    assert.equal((await call(`/api/search?q=styles&workspace_id=${ws.id}`, { jar: A.jar })).data.length, 0, "le chiavi JSON non producono risultati");
+    // dopo una modifica il testo nuovo è cercabile e il vecchio no
+    const v = (await call(`/api/pages/${old}`, { jar: A.jar })).data.version;
+    await call(`/api/pages/${old}`, { method: "PATCH", jar: A.jar, body: { content: block("ora parla di basilico"), expectedVersion: v } });
+    assert.equal((await call(`/api/search?q=basilico&workspace_id=${ws.id}`, { jar: A.jar })).data.length, 1);
+    assert.equal((await call(`/api/search?q=type&workspace_id=${ws.id}`, { jar: A.jar })).data.length, 0);
+    // MCP usa la stessa ricerca
+    const tok = (await call("/api/tokens", { method: "POST", jar: A.jar, body: { name: "srch" } })).data.token;
+    const out = JSON.parse((await jsonrpc(tok, "tools/call", { name: "search_pages", arguments: { workspace_id: ws.id, query: "basilico" } })).data.result.content[0].text);
+    assert.equal(out.length, 1);
+    assert.equal(out[0].id, old);
+  });
+
+  await t.test("F10: riordino frazionario: uno spostamento = 1 solo UPDATE, l'ordine è quello richiesto", async () => {
+    const par = await mk("Padre ordine", undefined);
+    const kids = [];
+    for (let i = 0; i < 6; i++) kids.push(await mk(`k${i}`, par));
+    const first = await call("/api/pages/reorder", { method: "POST", jar: A.jar, body: { parentId: par, orderedIds: kids } });
+    assert.equal(first.status, 200);
+    const order = async () => (await call(`/api/pages/${par}`, { jar: A.jar })).data.subpages.map((c) => c.title);
+    assert.deepEqual(await order(), ["k0", "k1", "k2", "k3", "k4", "k5"]);
+    const moved = [kids[0], kids[1], kids[5], kids[2], kids[3], kids[4]];
+    const r = await call("/api/pages/reorder", { method: "POST", jar: A.jar, body: { parentId: par, orderedIds: moved } });
+    assert.equal(r.status, 200);
+    assert.equal(r.data.updated, 1, "una sola riga aggiornata");
+    assert.deepEqual(await order(), ["k0", "k1", "k5", "k2", "k3", "k4"]);
+    // spostamento di una pagina da un altro genitore
+    const outsider = await mk("esterna", undefined);
+    const withOut = [kids[0], outsider, ...kids.slice(1)];
+    assert.equal((await call("/api/pages/reorder", { method: "POST", jar: A.jar, body: { parentId: par, orderedIds: withOut } })).status, 200);
+    assert.equal((await call(`/api/pages/${outsider}`, { jar: A.jar })).data.parentId, par);
+  });
+
+  await t.test("F11: cronologia limitata a 50 versioni, numeri progressivi unici", async () => {
+    const p = await mk("Tante versioni", undefined);
+    const ver = () => 1;
+    void ver;
+    for (let i = 0; i < 60; i++) {
+      const cur = (await call(`/api/pages/${p}`, { jar: A.jar })).data.version;
+      // content diverso a ogni giro; 10 minuti di coalescenza: si forza con righe dirette sul DB
+      await db.query(`UPDATE page_versions SET "createdAt" = now() - interval '20 minutes' WHERE "pageId" = $1`, [p]);
+      await call(`/api/pages/${p}`, { method: "PATCH", jar: A.jar, body: { content: [{ type: "paragraph", content: `v${i}` }], expectedVersion: cur } });
+    }
+    const rows = (await db.query(`SELECT "versionNumber" FROM page_versions WHERE "pageId" = $1 ORDER BY "versionNumber"`, [p])).rows.map((r) => r.versionNumber);
+    assert.ok(rows.length <= 51 && rows.length >= 40, `versioni: ${rows.length}`);
+    assert.equal(new Set(rows).size, rows.length, "numeri unici");
+    assert.ok(Math.max(...rows) >= 60, "il contatore continua a salire");
+  });
+
+  await t.test("F11: i file non più citati vengono eliminati, quelli in uso restano", async () => {
+    const p = await mk("Con file", undefined);
+    const mkFile = async () => (await db.query(`INSERT INTO files (id, "pageId", name, mime, size, data, "createdBy", "createdAt") VALUES ($1,$2,'a.txt','text/plain',1,'\\x61',$3, now() - interval '3 days') RETURNING id`,
+      ["f" + Math.random().toString(36).slice(2, 12), p, A.user.id])).rows[0].id;
+    const used = await mkFile(), orphan = await mkFile();
+    const v = (await call(`/api/pages/${p}`, { jar: A.jar })).data.version;
+    await call(`/api/pages/${p}`, { method: "PATCH", jar: A.jar, body: { coverUrl: `/api/files/${used}`, expectedVersion: v } });
+    const left = (await db.query(`SELECT id FROM files WHERE "pageId" = $1`, [p])).rows.map((r) => r.id);
+    assert.ok(left.includes(used), "file citato dalla copertina: resta");
+    assert.ok(!left.includes(orphan), "file orfano: eliminato");
+  });
+
   await t.test("F21: header anti-iframe", async () => {
     const r = await fetch(BASE + "/login");
     assert.equal(r.headers.get("x-frame-options"), "DENY");

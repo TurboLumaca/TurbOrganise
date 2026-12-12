@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { getCurrentUser } from "@/lib/auth";
-import { canWritePage } from "@/lib/perm";
+import { canWritePage, canWriteMany } from "@/lib/perm";
+import { planOrder } from "@/lib/order";
 
 /**
  * POST /api/pages/reorder { parentId: string | null, orderedIds: string[], workspaceId }
@@ -41,14 +42,19 @@ export async function POST(req: NextRequest) {
     if (!member) return NextResponse.json({ error: "Workspace non accessibile" }, { status: 403 });
   }
 
-  for (const p of pages) {
-    if (!(await canWritePage(p.id, user))) return NextResponse.json({ error: "Accesso negato" }, { status: 403 });
-  }
+  if (!(await canWriteMany(orderedIds, user))) return NextResponse.json({ error: "Accesso negato" }, { status: 403 });
 
+  // Ordinamento frazionario: si aggiornano solo le pagine che cambiano posto (di solito una).
+  const cur = new Map<string, number | undefined>();
+  const siblings = await prisma.page.findMany({ where: { id: { in: orderedIds }, parentId }, select: { id: true, sortOrder: true } });
+  for (const sRow of siblings) cur.set(sRow.id, sRow.sortOrder);
+  const plan = planOrder(orderedIds, cur);
+  const moving = pages.filter((p) => (p.parentId ?? null) !== parentId).map((p) => p.id);
+  const ids = new Set([...plan.keys(), ...moving]);
   await prisma.$transaction(
-    orderedIds.map((id, i) =>
-      prisma.page.update({ where: { id }, data: { sortOrder: i, parentId }, select: { id: true } })
+    [...ids].map((id) =>
+      prisma.page.update({ where: { id }, data: { parentId, ...(plan.has(id) ? { sortOrder: plan.get(id) } : {}) }, select: { id: true } })
     )
   );
-  return NextResponse.json({ ok: true });
+  return NextResponse.json({ ok: true, updated: ids.size });
 }

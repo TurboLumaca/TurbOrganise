@@ -1,4 +1,5 @@
 import { prisma } from "./db";
+import { plainText } from "./plain-text";
 import { HttpError } from "./http";
 import { canWritePage, filterVisiblePages } from "./perm";
 
@@ -70,7 +71,7 @@ export async function updatePageLocked(id: string, data: Record<string, unknown>
   const where = expectedVersion === undefined || expectedVersion === null ? { id } : { id, version: expectedVersion };
   const { count } = await prisma.page.updateMany({
     where,
-    data: { ...data, version: { increment: 1 }, updatedAt: new Date() } as never,
+    data: { ...data, ...(typeof data.content === "string" ? { plainText: plainText(data.content) } : {}), version: { increment: 1 }, updatedAt: new Date() } as never,
   });
   if (count === 0) {
     const cur = await prisma.page.findUnique({ where: { id }, select: { version: true, content: true, title: true } });
@@ -91,10 +92,29 @@ export async function snapshotVersion(pageId: string, content: string, propertie
     await prisma.pageVersion.update({ where: { id: last.id }, data: { contentSnapshot: content, propertiesSnapshot: properties } });
     return;
   }
-  const count = await prisma.pageVersion.count({ where: { pageId } });
   await prisma.pageVersion.create({
-    data: { pageId, contentSnapshot: content, propertiesSnapshot: properties, versionNumber: count + 1, savedBy: userId },
+    data: { pageId, contentSnapshot: content, propertiesSnapshot: properties, versionNumber: (await nextVersionNumber(pageId)), savedBy: userId },
   });
+  await pruneVersions(pageId);
+}
+
+/** Numero progressivo della prossima versione (massimo + 1, così resta unico anche dopo la potatura). */
+export async function nextVersionNumber(pageId: string): Promise<number> {
+  const r = await prisma.pageVersion.aggregate({ where: { pageId }, _max: { versionNumber: true } });
+  return (r._max.versionNumber ?? 0) + 1;
+}
+
+const KEEP_RECENT_VERSIONS = 50;
+
+/** Cronologia limitata: le ultime 50 versioni più l'ultima di ogni giorno più vecchio. */
+export async function pruneVersions(pageId: string) {
+  await prisma.$executeRaw`
+    DELETE FROM page_versions
+    WHERE "pageId" = ${pageId}
+      AND id NOT IN (SELECT id FROM page_versions WHERE "pageId" = ${pageId} ORDER BY "createdAt" DESC LIMIT ${KEEP_RECENT_VERSIONS})
+      AND id NOT IN (
+        SELECT DISTINCT ON (date_trunc('day', "createdAt")) id FROM page_versions WHERE "pageId" = ${pageId}
+        ORDER BY date_trunc('day', "createdAt"), "createdAt" DESC)`;
 }
 
 /** Prossimo ID riga di un database: contatore atomico (nessun duplicato con creazioni parallele). */
@@ -155,6 +175,7 @@ export async function createPage(input: NewPage, user: { id: string }) {
         : null,
       properties: rowProps ? JSON.stringify(rowProps) : null,
       content: JSON.stringify(input.content || []),
+      plainText: plainText(JSON.stringify(input.content || [])),
       // Regola §3.1: default PRIVATA, le righe di DB ereditano WORKSPACE
       visibility: input.visibility || (parentIsDb ? "WORKSPACE" : "PRIVATE"),
     },

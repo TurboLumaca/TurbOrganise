@@ -4,6 +4,8 @@ import { markdownToBlocks, blocksToMarkdown } from "./markdown";
 import { ConflictError, createPage, snapshotVersion, updatePageLocked, visibleTo } from "./pages";
 import { HttpError } from "./http";
 import { toNamed } from "./db-schema";
+import { plainText } from "./plain-text";
+import { searchPages } from "./search";
 
 export interface McpUser {
   id: string;
@@ -200,16 +202,8 @@ export async function executeTool(
       const ws = await resolveWorkspace(args.workspace_id, user.id);
       const q = String(args.query ?? "").trim();
       const limit = Math.min(Math.max(Number(args.limit) || 25, 1), 100);
-      const pages = await prisma.page.findMany({
-        where: {
-          workspaceId: ws.id,
-          isArchived: false,
-          ...(q ? { OR: [{ title: { contains: q, mode: "insensitive" } }, { content: { contains: q, mode: "insensitive" } }] } : {}),
-        },
-        orderBy: { updatedAt: "desc" },
-        take: 300,
-      });
-      return (await visibleTo(pages, user.id)).slice(0, limit).map((p) => ({
+      const pages = await searchPages({ workspaceIds: [ws.id], userId: user.id, q, limit });
+      return pages.map((p) => ({
         id: p.id,
         title: p.title,
         icon: p.icon,
@@ -301,6 +295,7 @@ export async function executeTool(
               createdBy: user.id,
               title: ch.title || "Senza titolo",
               content: JSON.stringify(markdownToBlocks(ch.markdown_content || "")),
+              plainText: plainText(JSON.stringify(markdownToBlocks(ch.markdown_content || ""))),
               visibility: page.visibility,
             },
           });

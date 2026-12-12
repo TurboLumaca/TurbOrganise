@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { z } from "zod";
+import { plainText } from "@/lib/plain-text";
+import { nextVersionNumber, pruneVersions } from "@/lib/pages";
 import { bodyOf, route } from "@/lib/http";
 import { getCurrentUser } from "@/lib/auth";
 import { canReadPage, canWritePage } from "@/lib/perm";
@@ -40,17 +42,18 @@ export const POST = route(async (req: NextRequest, ctx: Ctx) => {
   if (!snapshot || snapshot.pageId !== id) return NextResponse.json({ error: "Versione non trovata" }, { status: 404 });
   const page = await prisma.page.update({
     where: { id },
-    data: { content: snapshot.contentSnapshot, properties: snapshot.propertiesSnapshot, version: { increment: 1 } },
+    data: { content: snapshot.contentSnapshot, plainText: plainText(snapshot.contentSnapshot), properties: snapshot.propertiesSnapshot, version: { increment: 1 } },
   });
-  const count = await prisma.pageVersion.count({ where: { pageId: id } });
+  const versionNumber = await nextVersionNumber(id);
   await prisma.pageVersion.create({
     data: {
       pageId: id,
       contentSnapshot: snapshot.contentSnapshot,
       propertiesSnapshot: snapshot.propertiesSnapshot,
-      versionNumber: count + 1,
+      versionNumber,
       savedBy: user.id,
     },
   });
+  await pruneVersions(id);
   return NextResponse.json({ ok: true, version: page.version });
 });
