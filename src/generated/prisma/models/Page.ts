@@ -29,11 +29,13 @@ export type AggregatePage = {
 export type PageAvgAggregateOutputType = {
   version: number | null
   sortOrder: number | null
+  rowCounter: number | null
 }
 
 export type PageSumAggregateOutputType = {
   version: number | null
   sortOrder: number | null
+  rowCounter: number | null
 }
 
 export type PageMinAggregateOutputType = {
@@ -55,6 +57,7 @@ export type PageMinAggregateOutputType = {
   publicToken: string | null
   coverUrl: string | null
   sortOrder: number | null
+  rowCounter: number | null
   createdAt: Date | null
   updatedAt: Date | null
   assigneeId: string | null
@@ -79,6 +82,7 @@ export type PageMaxAggregateOutputType = {
   publicToken: string | null
   coverUrl: string | null
   sortOrder: number | null
+  rowCounter: number | null
   createdAt: Date | null
   updatedAt: Date | null
   assigneeId: string | null
@@ -103,6 +107,7 @@ export type PageCountAggregateOutputType = {
   publicToken: number
   coverUrl: number
   sortOrder: number
+  rowCounter: number
   createdAt: number
   updatedAt: number
   assigneeId: number
@@ -113,11 +118,13 @@ export type PageCountAggregateOutputType = {
 export type PageAvgAggregateInputType = {
   version?: true
   sortOrder?: true
+  rowCounter?: true
 }
 
 export type PageSumAggregateInputType = {
   version?: true
   sortOrder?: true
+  rowCounter?: true
 }
 
 export type PageMinAggregateInputType = {
@@ -139,6 +146,7 @@ export type PageMinAggregateInputType = {
   publicToken?: true
   coverUrl?: true
   sortOrder?: true
+  rowCounter?: true
   createdAt?: true
   updatedAt?: true
   assigneeId?: true
@@ -163,6 +171,7 @@ export type PageMaxAggregateInputType = {
   publicToken?: true
   coverUrl?: true
   sortOrder?: true
+  rowCounter?: true
   createdAt?: true
   updatedAt?: true
   assigneeId?: true
@@ -187,6 +196,7 @@ export type PageCountAggregateInputType = {
   publicToken?: true
   coverUrl?: true
   sortOrder?: true
+  rowCounter?: true
   createdAt?: true
   updatedAt?: true
   assigneeId?: true
@@ -298,6 +308,7 @@ export type PageGroupByOutputType = {
   publicToken: string | null
   coverUrl: string | null
   sortOrder: number
+  rowCounter: number
   createdAt: Date
   updatedAt: Date
   assigneeId: string | null
@@ -345,6 +356,7 @@ export type PageWhereInput = {
   publicToken?: Prisma.StringNullableFilter<"Page"> | string | null
   coverUrl?: Prisma.StringNullableFilter<"Page"> | string | null
   sortOrder?: Prisma.FloatFilter<"Page"> | number
+  rowCounter?: Prisma.IntFilter<"Page"> | number
   createdAt?: Prisma.DateTimeFilter<"Page"> | Date | string
   updatedAt?: Prisma.DateTimeFilter<"Page"> | Date | string
   assigneeId?: Prisma.StringNullableFilter<"Page"> | string | null
@@ -378,6 +390,7 @@ export type PageOrderByWithRelationInput = {
   publicToken?: Prisma.SortOrderInput | Prisma.SortOrder
   coverUrl?: Prisma.SortOrderInput | Prisma.SortOrder
   sortOrder?: Prisma.SortOrder
+  rowCounter?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
   assigneeId?: Prisma.SortOrderInput | Prisma.SortOrder
@@ -414,6 +427,7 @@ export type PageWhereUniqueInput = Prisma.AtLeast<{
   archivedAt?: Prisma.DateTimeNullableFilter<"Page"> | Date | string | null
   coverUrl?: Prisma.StringNullableFilter<"Page"> | string | null
   sortOrder?: Prisma.FloatFilter<"Page"> | number
+  rowCounter?: Prisma.IntFilter<"Page"> | number
   createdAt?: Prisma.DateTimeFilter<"Page"> | Date | string
   updatedAt?: Prisma.DateTimeFilter<"Page"> | Date | string
   assigneeId?: Prisma.StringNullableFilter<"Page"> | string | null
@@ -447,6 +461,7 @@ export type PageOrderByWithAggregationInput = {
   publicToken?: Prisma.SortOrderInput | Prisma.SortOrder
   coverUrl?: Prisma.SortOrderInput | Prisma.SortOrder
   sortOrder?: Prisma.SortOrder
+  rowCounter?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
   assigneeId?: Prisma.SortOrderInput | Prisma.SortOrder
@@ -479,6 +494,7 @@ export type PageScalarWhereWithAggregatesInput = {
   publicToken?: Prisma.StringNullableWithAggregatesFilter<"Page"> | string | null
   coverUrl?: Prisma.StringNullableWithAggregatesFilter<"Page"> | string | null
   sortOrder?: Prisma.FloatWithAggregatesFilter<"Page"> | number
+  rowCounter?: Prisma.IntWithAggregatesFilter<"Page"> | number
   createdAt?: Prisma.DateTimeWithAggregatesFilter<"Page"> | Date | string
   updatedAt?: Prisma.DateTimeWithAggregatesFilter<"Page"> | Date | string
   assigneeId?: Prisma.StringNullableWithAggregatesFilter<"Page"> | string | null
@@ -500,6 +516,7 @@ export type PageCreateInput = {
   publicToken?: string | null
   coverUrl?: string | null
   sortOrder?: number
+  rowCounter?: number
   createdAt?: Date | string
   updatedAt?: Date | string
   files?: Prisma.FileBlobCreateNestedManyWithoutPageInput
@@ -532,6 +549,7 @@ export type PageUncheckedCreateInput = {
   publicToken?: string | null
   coverUrl?: string | null
   sortOrder?: number
+  rowCounter?: number
   createdAt?: Date | string
   updatedAt?: Date | string
   assigneeId?: string | null
@@ -558,6 +576,7 @@ export type PageUpdateInput = {
   publicToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   coverUrl?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   sortOrder?: Prisma.FloatFieldUpdateOperationsInput | number
+  rowCounter?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   files?: Prisma.FileBlobUpdateManyWithoutPageNestedInput
@@ -590,6 +609,7 @@ export type PageUncheckedUpdateInput = {
   publicToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   coverUrl?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   sortOrder?: Prisma.FloatFieldUpdateOperationsInput | number
+  rowCounter?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   assigneeId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -619,6 +639,7 @@ export type PageCreateManyInput = {
   publicToken?: string | null
   coverUrl?: string | null
   sortOrder?: number
+  rowCounter?: number
   createdAt?: Date | string
   updatedAt?: Date | string
   assigneeId?: string | null
@@ -640,6 +661,7 @@ export type PageUpdateManyMutationInput = {
   publicToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   coverUrl?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   sortOrder?: Prisma.FloatFieldUpdateOperationsInput | number
+  rowCounter?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
@@ -663,6 +685,7 @@ export type PageUncheckedUpdateManyInput = {
   publicToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   coverUrl?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   sortOrder?: Prisma.FloatFieldUpdateOperationsInput | number
+  rowCounter?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   assigneeId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -702,6 +725,7 @@ export type PageCountOrderByAggregateInput = {
   publicToken?: Prisma.SortOrder
   coverUrl?: Prisma.SortOrder
   sortOrder?: Prisma.SortOrder
+  rowCounter?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
   assigneeId?: Prisma.SortOrder
@@ -710,6 +734,7 @@ export type PageCountOrderByAggregateInput = {
 export type PageAvgOrderByAggregateInput = {
   version?: Prisma.SortOrder
   sortOrder?: Prisma.SortOrder
+  rowCounter?: Prisma.SortOrder
 }
 
 export type PageMaxOrderByAggregateInput = {
@@ -731,6 +756,7 @@ export type PageMaxOrderByAggregateInput = {
   publicToken?: Prisma.SortOrder
   coverUrl?: Prisma.SortOrder
   sortOrder?: Prisma.SortOrder
+  rowCounter?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
   assigneeId?: Prisma.SortOrder
@@ -755,6 +781,7 @@ export type PageMinOrderByAggregateInput = {
   publicToken?: Prisma.SortOrder
   coverUrl?: Prisma.SortOrder
   sortOrder?: Prisma.SortOrder
+  rowCounter?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
   assigneeId?: Prisma.SortOrder
@@ -763,6 +790,7 @@ export type PageMinOrderByAggregateInput = {
 export type PageSumOrderByAggregateInput = {
   version?: Prisma.SortOrder
   sortOrder?: Prisma.SortOrder
+  rowCounter?: Prisma.SortOrder
 }
 
 export type PageScalarRelationFilter = {
@@ -1050,6 +1078,7 @@ export type PageCreateWithoutCreatorInput = {
   publicToken?: string | null
   coverUrl?: string | null
   sortOrder?: number
+  rowCounter?: number
   createdAt?: Date | string
   updatedAt?: Date | string
   files?: Prisma.FileBlobCreateNestedManyWithoutPageInput
@@ -1080,6 +1109,7 @@ export type PageUncheckedCreateWithoutCreatorInput = {
   publicToken?: string | null
   coverUrl?: string | null
   sortOrder?: number
+  rowCounter?: number
   createdAt?: Date | string
   updatedAt?: Date | string
   assigneeId?: string | null
@@ -1116,6 +1146,7 @@ export type PageCreateWithoutAssigneeInput = {
   publicToken?: string | null
   coverUrl?: string | null
   sortOrder?: number
+  rowCounter?: number
   createdAt?: Date | string
   updatedAt?: Date | string
   files?: Prisma.FileBlobCreateNestedManyWithoutPageInput
@@ -1147,6 +1178,7 @@ export type PageUncheckedCreateWithoutAssigneeInput = {
   publicToken?: string | null
   coverUrl?: string | null
   sortOrder?: number
+  rowCounter?: number
   createdAt?: Date | string
   updatedAt?: Date | string
   files?: Prisma.FileBlobUncheckedCreateNestedManyWithoutPageInput
@@ -1204,6 +1236,7 @@ export type PageScalarWhereInput = {
   publicToken?: Prisma.StringNullableFilter<"Page"> | string | null
   coverUrl?: Prisma.StringNullableFilter<"Page"> | string | null
   sortOrder?: Prisma.FloatFilter<"Page"> | number
+  rowCounter?: Prisma.IntFilter<"Page"> | number
   createdAt?: Prisma.DateTimeFilter<"Page"> | Date | string
   updatedAt?: Prisma.DateTimeFilter<"Page"> | Date | string
   assigneeId?: Prisma.StringNullableFilter<"Page"> | string | null
@@ -1241,6 +1274,7 @@ export type PageCreateWithoutWorkspaceInput = {
   publicToken?: string | null
   coverUrl?: string | null
   sortOrder?: number
+  rowCounter?: number
   createdAt?: Date | string
   updatedAt?: Date | string
   files?: Prisma.FileBlobCreateNestedManyWithoutPageInput
@@ -1271,6 +1305,7 @@ export type PageUncheckedCreateWithoutWorkspaceInput = {
   publicToken?: string | null
   coverUrl?: string | null
   sortOrder?: number
+  rowCounter?: number
   createdAt?: Date | string
   updatedAt?: Date | string
   assigneeId?: string | null
@@ -1323,6 +1358,7 @@ export type PageCreateWithoutChildrenInput = {
   publicToken?: string | null
   coverUrl?: string | null
   sortOrder?: number
+  rowCounter?: number
   createdAt?: Date | string
   updatedAt?: Date | string
   files?: Prisma.FileBlobCreateNestedManyWithoutPageInput
@@ -1354,6 +1390,7 @@ export type PageUncheckedCreateWithoutChildrenInput = {
   publicToken?: string | null
   coverUrl?: string | null
   sortOrder?: number
+  rowCounter?: number
   createdAt?: Date | string
   updatedAt?: Date | string
   assigneeId?: string | null
@@ -1384,6 +1421,7 @@ export type PageCreateWithoutParentInput = {
   publicToken?: string | null
   coverUrl?: string | null
   sortOrder?: number
+  rowCounter?: number
   createdAt?: Date | string
   updatedAt?: Date | string
   files?: Prisma.FileBlobCreateNestedManyWithoutPageInput
@@ -1414,6 +1452,7 @@ export type PageUncheckedCreateWithoutParentInput = {
   publicToken?: string | null
   coverUrl?: string | null
   sortOrder?: number
+  rowCounter?: number
   createdAt?: Date | string
   updatedAt?: Date | string
   assigneeId?: string | null
@@ -1461,6 +1500,7 @@ export type PageUpdateWithoutChildrenInput = {
   publicToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   coverUrl?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   sortOrder?: Prisma.FloatFieldUpdateOperationsInput | number
+  rowCounter?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   files?: Prisma.FileBlobUpdateManyWithoutPageNestedInput
@@ -1492,6 +1532,7 @@ export type PageUncheckedUpdateWithoutChildrenInput = {
   publicToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   coverUrl?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   sortOrder?: Prisma.FloatFieldUpdateOperationsInput | number
+  rowCounter?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   assigneeId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -1533,6 +1574,7 @@ export type PageCreateWithoutPermissionsInput = {
   publicToken?: string | null
   coverUrl?: string | null
   sortOrder?: number
+  rowCounter?: number
   createdAt?: Date | string
   updatedAt?: Date | string
   files?: Prisma.FileBlobCreateNestedManyWithoutPageInput
@@ -1564,6 +1606,7 @@ export type PageUncheckedCreateWithoutPermissionsInput = {
   publicToken?: string | null
   coverUrl?: string | null
   sortOrder?: number
+  rowCounter?: number
   createdAt?: Date | string
   updatedAt?: Date | string
   assigneeId?: string | null
@@ -1605,6 +1648,7 @@ export type PageUpdateWithoutPermissionsInput = {
   publicToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   coverUrl?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   sortOrder?: Prisma.FloatFieldUpdateOperationsInput | number
+  rowCounter?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   files?: Prisma.FileBlobUpdateManyWithoutPageNestedInput
@@ -1636,6 +1680,7 @@ export type PageUncheckedUpdateWithoutPermissionsInput = {
   publicToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   coverUrl?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   sortOrder?: Prisma.FloatFieldUpdateOperationsInput | number
+  rowCounter?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   assigneeId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -1661,6 +1706,7 @@ export type PageCreateWithoutVersionsInput = {
   publicToken?: string | null
   coverUrl?: string | null
   sortOrder?: number
+  rowCounter?: number
   createdAt?: Date | string
   updatedAt?: Date | string
   files?: Prisma.FileBlobCreateNestedManyWithoutPageInput
@@ -1692,6 +1738,7 @@ export type PageUncheckedCreateWithoutVersionsInput = {
   publicToken?: string | null
   coverUrl?: string | null
   sortOrder?: number
+  rowCounter?: number
   createdAt?: Date | string
   updatedAt?: Date | string
   assigneeId?: string | null
@@ -1733,6 +1780,7 @@ export type PageUpdateWithoutVersionsInput = {
   publicToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   coverUrl?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   sortOrder?: Prisma.FloatFieldUpdateOperationsInput | number
+  rowCounter?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   files?: Prisma.FileBlobUpdateManyWithoutPageNestedInput
@@ -1764,6 +1812,7 @@ export type PageUncheckedUpdateWithoutVersionsInput = {
   publicToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   coverUrl?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   sortOrder?: Prisma.FloatFieldUpdateOperationsInput | number
+  rowCounter?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   assigneeId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -1789,6 +1838,7 @@ export type PageCreateWithoutCommentsInput = {
   publicToken?: string | null
   coverUrl?: string | null
   sortOrder?: number
+  rowCounter?: number
   createdAt?: Date | string
   updatedAt?: Date | string
   files?: Prisma.FileBlobCreateNestedManyWithoutPageInput
@@ -1820,6 +1870,7 @@ export type PageUncheckedCreateWithoutCommentsInput = {
   publicToken?: string | null
   coverUrl?: string | null
   sortOrder?: number
+  rowCounter?: number
   createdAt?: Date | string
   updatedAt?: Date | string
   assigneeId?: string | null
@@ -1861,6 +1912,7 @@ export type PageUpdateWithoutCommentsInput = {
   publicToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   coverUrl?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   sortOrder?: Prisma.FloatFieldUpdateOperationsInput | number
+  rowCounter?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   files?: Prisma.FileBlobUpdateManyWithoutPageNestedInput
@@ -1892,6 +1944,7 @@ export type PageUncheckedUpdateWithoutCommentsInput = {
   publicToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   coverUrl?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   sortOrder?: Prisma.FloatFieldUpdateOperationsInput | number
+  rowCounter?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   assigneeId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -1917,6 +1970,7 @@ export type PageCreateWithoutFilesInput = {
   publicToken?: string | null
   coverUrl?: string | null
   sortOrder?: number
+  rowCounter?: number
   createdAt?: Date | string
   updatedAt?: Date | string
   workspace: Prisma.WorkspaceCreateNestedOneWithoutPagesInput
@@ -1948,6 +2002,7 @@ export type PageUncheckedCreateWithoutFilesInput = {
   publicToken?: string | null
   coverUrl?: string | null
   sortOrder?: number
+  rowCounter?: number
   createdAt?: Date | string
   updatedAt?: Date | string
   assigneeId?: string | null
@@ -1989,6 +2044,7 @@ export type PageUpdateWithoutFilesInput = {
   publicToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   coverUrl?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   sortOrder?: Prisma.FloatFieldUpdateOperationsInput | number
+  rowCounter?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   workspace?: Prisma.WorkspaceUpdateOneRequiredWithoutPagesNestedInput
@@ -2020,6 +2076,7 @@ export type PageUncheckedUpdateWithoutFilesInput = {
   publicToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   coverUrl?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   sortOrder?: Prisma.FloatFieldUpdateOperationsInput | number
+  rowCounter?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   assigneeId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -2047,6 +2104,7 @@ export type PageCreateManyCreatorInput = {
   publicToken?: string | null
   coverUrl?: string | null
   sortOrder?: number
+  rowCounter?: number
   createdAt?: Date | string
   updatedAt?: Date | string
   assigneeId?: string | null
@@ -2071,6 +2129,7 @@ export type PageCreateManyAssigneeInput = {
   publicToken?: string | null
   coverUrl?: string | null
   sortOrder?: number
+  rowCounter?: number
   createdAt?: Date | string
   updatedAt?: Date | string
 }
@@ -2091,6 +2150,7 @@ export type PageUpdateWithoutCreatorInput = {
   publicToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   coverUrl?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   sortOrder?: Prisma.FloatFieldUpdateOperationsInput | number
+  rowCounter?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   files?: Prisma.FileBlobUpdateManyWithoutPageNestedInput
@@ -2121,6 +2181,7 @@ export type PageUncheckedUpdateWithoutCreatorInput = {
   publicToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   coverUrl?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   sortOrder?: Prisma.FloatFieldUpdateOperationsInput | number
+  rowCounter?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   assigneeId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -2149,6 +2210,7 @@ export type PageUncheckedUpdateManyWithoutCreatorInput = {
   publicToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   coverUrl?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   sortOrder?: Prisma.FloatFieldUpdateOperationsInput | number
+  rowCounter?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   assigneeId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -2170,6 +2232,7 @@ export type PageUpdateWithoutAssigneeInput = {
   publicToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   coverUrl?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   sortOrder?: Prisma.FloatFieldUpdateOperationsInput | number
+  rowCounter?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   files?: Prisma.FileBlobUpdateManyWithoutPageNestedInput
@@ -2201,6 +2264,7 @@ export type PageUncheckedUpdateWithoutAssigneeInput = {
   publicToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   coverUrl?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   sortOrder?: Prisma.FloatFieldUpdateOperationsInput | number
+  rowCounter?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   files?: Prisma.FileBlobUncheckedUpdateManyWithoutPageNestedInput
@@ -2229,6 +2293,7 @@ export type PageUncheckedUpdateManyWithoutAssigneeInput = {
   publicToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   coverUrl?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   sortOrder?: Prisma.FloatFieldUpdateOperationsInput | number
+  rowCounter?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
@@ -2251,6 +2316,7 @@ export type PageCreateManyWorkspaceInput = {
   publicToken?: string | null
   coverUrl?: string | null
   sortOrder?: number
+  rowCounter?: number
   createdAt?: Date | string
   updatedAt?: Date | string
   assigneeId?: string | null
@@ -2272,6 +2338,7 @@ export type PageUpdateWithoutWorkspaceInput = {
   publicToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   coverUrl?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   sortOrder?: Prisma.FloatFieldUpdateOperationsInput | number
+  rowCounter?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   files?: Prisma.FileBlobUpdateManyWithoutPageNestedInput
@@ -2302,6 +2369,7 @@ export type PageUncheckedUpdateWithoutWorkspaceInput = {
   publicToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   coverUrl?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   sortOrder?: Prisma.FloatFieldUpdateOperationsInput | number
+  rowCounter?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   assigneeId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -2330,6 +2398,7 @@ export type PageUncheckedUpdateManyWithoutWorkspaceInput = {
   publicToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   coverUrl?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   sortOrder?: Prisma.FloatFieldUpdateOperationsInput | number
+  rowCounter?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   assigneeId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -2353,6 +2422,7 @@ export type PageCreateManyParentInput = {
   publicToken?: string | null
   coverUrl?: string | null
   sortOrder?: number
+  rowCounter?: number
   createdAt?: Date | string
   updatedAt?: Date | string
   assigneeId?: string | null
@@ -2374,6 +2444,7 @@ export type PageUpdateWithoutParentInput = {
   publicToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   coverUrl?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   sortOrder?: Prisma.FloatFieldUpdateOperationsInput | number
+  rowCounter?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   files?: Prisma.FileBlobUpdateManyWithoutPageNestedInput
@@ -2404,6 +2475,7 @@ export type PageUncheckedUpdateWithoutParentInput = {
   publicToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   coverUrl?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   sortOrder?: Prisma.FloatFieldUpdateOperationsInput | number
+  rowCounter?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   assigneeId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -2432,6 +2504,7 @@ export type PageUncheckedUpdateManyWithoutParentInput = {
   publicToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   coverUrl?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   sortOrder?: Prisma.FloatFieldUpdateOperationsInput | number
+  rowCounter?: Prisma.IntFieldUpdateOperationsInput | number
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   assigneeId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -2523,6 +2596,7 @@ export type PageSelect<ExtArgs extends runtime.Types.Extensions.InternalArgs = r
   publicToken?: boolean
   coverUrl?: boolean
   sortOrder?: boolean
+  rowCounter?: boolean
   createdAt?: boolean
   updatedAt?: boolean
   assigneeId?: boolean
@@ -2557,6 +2631,7 @@ export type PageSelectCreateManyAndReturn<ExtArgs extends runtime.Types.Extensio
   publicToken?: boolean
   coverUrl?: boolean
   sortOrder?: boolean
+  rowCounter?: boolean
   createdAt?: boolean
   updatedAt?: boolean
   assigneeId?: boolean
@@ -2585,6 +2660,7 @@ export type PageSelectUpdateManyAndReturn<ExtArgs extends runtime.Types.Extensio
   publicToken?: boolean
   coverUrl?: boolean
   sortOrder?: boolean
+  rowCounter?: boolean
   createdAt?: boolean
   updatedAt?: boolean
   assigneeId?: boolean
@@ -2613,12 +2689,13 @@ export type PageSelectScalar = {
   publicToken?: boolean
   coverUrl?: boolean
   sortOrder?: boolean
+  rowCounter?: boolean
   createdAt?: boolean
   updatedAt?: boolean
   assigneeId?: boolean
 }
 
-export type PageOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "workspaceId" | "parentId" | "createdBy" | "title" | "icon" | "isDatabase" | "databaseSchema" | "databaseViews" | "properties" | "content" | "visibility" | "version" | "isArchived" | "archivedAt" | "publicToken" | "coverUrl" | "sortOrder" | "createdAt" | "updatedAt" | "assigneeId", ExtArgs["result"]["page"]>
+export type PageOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "workspaceId" | "parentId" | "createdBy" | "title" | "icon" | "isDatabase" | "databaseSchema" | "databaseViews" | "properties" | "content" | "visibility" | "version" | "isArchived" | "archivedAt" | "publicToken" | "coverUrl" | "sortOrder" | "rowCounter" | "createdAt" | "updatedAt" | "assigneeId", ExtArgs["result"]["page"]>
 export type PageInclude<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   files?: boolean | Prisma.Page$filesArgs<ExtArgs>
   workspace?: boolean | Prisma.WorkspaceDefaultArgs<ExtArgs>
@@ -2676,6 +2753,7 @@ export type $PagePayload<ExtArgs extends runtime.Types.Extensions.InternalArgs =
     publicToken: string | null
     coverUrl: string | null
     sortOrder: number
+    rowCounter: number
     createdAt: Date
     updatedAt: Date
     assigneeId: string | null
@@ -3129,6 +3207,7 @@ export interface PageFieldRefs {
   readonly publicToken: Prisma.FieldRef<"Page", 'String'>
   readonly coverUrl: Prisma.FieldRef<"Page", 'String'>
   readonly sortOrder: Prisma.FieldRef<"Page", 'Float'>
+  readonly rowCounter: Prisma.FieldRef<"Page", 'Int'>
   readonly createdAt: Prisma.FieldRef<"Page", 'DateTime'>
   readonly updatedAt: Prisma.FieldRef<"Page", 'DateTime'>
   readonly assigneeId: Prisma.FieldRef<"Page", 'String'>

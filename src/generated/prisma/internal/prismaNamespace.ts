@@ -1324,6 +1324,7 @@ export const PageScalarFieldEnum = {
   publicToken: 'publicToken',
   coverUrl: 'coverUrl',
   sortOrder: 'sortOrder',
+  rowCounter: 'rowCounter',
   createdAt: 'createdAt',
   updatedAt: 'updatedAt',
   assigneeId: 'assigneeId'

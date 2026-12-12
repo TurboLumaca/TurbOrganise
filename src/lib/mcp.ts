@@ -1,7 +1,8 @@
 import { prisma } from "./db";
 import { canReadPage, canWritePage } from "./perm";
 import { markdownToBlocks, blocksToMarkdown } from "./markdown";
-import { ConflictError, snapshotVersion, updatePageLocked } from "./pages";
+import { ConflictError, createPage, snapshotVersion, updatePageLocked, visibleTo } from "./pages";
+import { HttpError } from "./http";
 
 export interface McpUser {
   id: string;
@@ -152,17 +153,6 @@ async function pageUrl(page: { id: string; workspaceId: string }, base: string) 
   return `${base}/w/${ws?.slug ?? ""}?p=${page.id}`;
 }
 
-/** Visibilità effettiva di una lista di pagine (come in /api/pages). */
-async function visibleTo<T extends { id: string; visibility: string; createdBy: string }>(pages: T[], userId: string) {
-  const permIds = new Set((await prisma.pagePermission.findMany({ where: { userId } })).map((p) => p.pageId));
-  return pages.filter((p) => {
-    if (p.createdBy === userId) return true;
-    if (p.visibility === "PRIVATE") return false;
-    if (p.visibility === "RESTRICTED") return permIds.has(p.id);
-    return true;
-  });
-}
-
 type Col = { id: string; name: string; type: string; options?: { label: string; color: string }[] };
 
 /** Valida/normalizza i valori delle proprietà di una riga rispetto alle colonne del database. */
@@ -184,13 +174,6 @@ function normalizeProps(cols: Col[], input: Record<string, unknown>): Record<str
     out[k] = v;
   }
   return out;
-}
-
-async function nextRowId(databaseId: string) {
-  const siblings = await prisma.page.findMany({ where: { parentId: databaseId }, select: { properties: true } });
-  let max = 0;
-  for (const s of siblings) max = Math.max(max, Number(parseJson<Record<string, unknown>>(s.properties, {}).__id) || 0);
-  return Math.max(max, siblings.length) + 1;
 }
 
 function stripInternal(props: Record<string, unknown> | null) {
@@ -283,30 +266,27 @@ export async function executeTool(
     case "create_page": {
       const ws = await resolveWorkspace(args.workspace_id, user.id);
       const { parent_id, title, markdown_content, visibility, properties, icon, children } = args;
-      let parentIsDb = false;
-      let rowProps: Record<string, unknown> | null = null;
-      if (parent_id) {
-        const parent = await prisma.page.findUnique({ where: { id: String(parent_id) } });
-        if (!parent || parent.workspaceId !== ws.id || parent.isArchived) throw new Error("Pagina padre non valida");
-        if (!(await canWritePage(parent.id, user))) throw new Error("Accesso negato alla pagina padre");
-        parentIsDb = parent.isDatabase;
-        if (parentIsDb) {
-          rowProps = { ...normalizeProps(parseJson<Col[]>(parent.databaseSchema, []), properties || {}), __id: await nextRowId(parent.id) };
-        }
-      }
       if (visibility !== undefined && !["PRIVATE", "RESTRICTED", "WORKSPACE"].includes(visibility)) throw new Error("visibility non valida");
-      const page = await prisma.page.create({
-        data: {
-          workspaceId: ws.id,
-          parentId: parent_id || null,
-          createdBy: user.id,
-          title: title ? String(title) : parentIsDb ? "Nuova riga" : "Senza titolo",
-          icon: icon || (parentIsDb ? "📄" : null),
-          content: JSON.stringify(markdownToBlocks(markdown_content || "")),
-          visibility: visibility || (parentIsDb ? "WORKSPACE" : "PRIVATE"),
-          properties: rowProps ? JSON.stringify(rowProps) : null,
-        },
-      });
+      let page;
+      try {
+        page = await createPage(
+          {
+            workspaceId: ws.id,
+            parentId: parent_id ? String(parent_id) : null,
+            createdBy: user.id,
+            title: title ? String(title) : null,
+            icon,
+            content: markdownToBlocks(markdown_content || ""),
+            visibility,
+            properties: properties || {},
+            normalizeProps: (schema, input) => normalizeProps(schema as Col[], input),
+          },
+          user
+        );
+      } catch (e) {
+        if (e instanceof HttpError) throw new Error(e.message);
+        throw e;
+      }
       let childCount = 0;
       if (Array.isArray(children)) {
         for (const ch of children) {

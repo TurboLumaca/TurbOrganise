@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
+import { z } from "zod";
+import { bodyOf, route } from "@/lib/http";
 import { getCurrentUser } from "@/lib/auth";
 
 /** GET /api/users?workspace_id=... — membri del workspace (per menzioni, assegnatari, inviti) */
@@ -20,10 +22,10 @@ export async function GET(req: NextRequest) {
 }
 
 /** POST /api/users — aggiunge un utente esistente al workspace (per email) */
-export async function POST(req: NextRequest) {
+export const POST = route(async (req: NextRequest) => {
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: "Non autenticato" }, { status: 401 });
-  const { workspace_id, email } = await req.json();
+  const { workspace_id, email } = await bodyOf(req, z.object({ workspace_id: z.string().min(1), email: z.string().min(3).max(200) }));
   const membership = await prisma.workspaceMember.findUnique({
     where: { workspaceId_userId: { workspaceId: workspace_id, userId: user.id } },
   });
@@ -37,4 +39,4 @@ export async function POST(req: NextRequest) {
     update: {},
   });
   return NextResponse.json({ ok: true });
-}
+});

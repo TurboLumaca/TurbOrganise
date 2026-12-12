@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
+import { z } from "zod";
+import { bodyOf, route } from "@/lib/http";
 import { getCurrentUser, generateToken, hashToken } from "@/lib/auth";
 
 /** GET: elenco token (mai il valore in chiaro) */
@@ -15,16 +17,16 @@ export async function GET() {
 }
 
 /** POST: crea un token MCP — il valore in chiaro è mostrato UNA sola volta */
-export async function POST(req: NextRequest) {
+export const POST = route(async (req: NextRequest) => {
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: "Non autenticato" }, { status: 401 });
-  const { name } = await req.json();
+  const { name } = await bodyOf(req, z.object({ name: z.string().max(100).optional() }));
   const raw = generateToken();
   const rec = await prisma.apiToken.create({
     data: { userId: user.id, name: name?.trim() || "MCP Token", tokenHash: hashToken(raw) },
   });
   return NextResponse.json({ id: rec.id, name: rec.name, token: raw });
-}
+});
 
 /** DELETE: revoca un token */
 export async function DELETE(req: NextRequest) {

@@ -79,6 +79,7 @@ model Page {
   publicToken    String?   @unique // link pubblico in sola lettura
   coverUrl       String? // copertina della pagina (URL immagine o gradiente "grad:...")
   sortOrder      Float     @default(0) // ordine tra fratelli (barra laterale, righe di database)
+  rowCounter     Int       @default(0) // contatore atomico degli ID righe (solo database)
   createdAt      DateTime  @default(now())
   updatedAt      DateTime  @updatedAt
 

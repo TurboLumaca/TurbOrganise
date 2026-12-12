@@ -1,4 +1,6 @@
 import { prisma } from "./db";
+import { HttpError } from "./http";
+import { canWritePage, filterVisiblePages } from "./perm";
 
 /**
  * Servizio condiviso tra REST (`/api/*`) e MCP: tutte le operazioni che devono
@@ -92,5 +94,64 @@ export async function snapshotVersion(pageId: string, content: string, propertie
   const count = await prisma.pageVersion.count({ where: { pageId } });
   await prisma.pageVersion.create({
     data: { pageId, contentSnapshot: content, propertiesSnapshot: properties, versionNumber: count + 1, savedBy: userId },
+  });
+}
+
+/** Prossimo ID riga di un database: contatore atomico (nessun duplicato con creazioni parallele). */
+export async function nextRowId(databaseId: string): Promise<number> {
+  const rows = await prisma.$queryRaw<{ rowCounter: number }[]>`
+    UPDATE pages SET "rowCounter" = "rowCounter" + 1 WHERE id = ${databaseId} RETURNING "rowCounter"`;
+  return rows[0].rowCounter;
+}
+
+/** Pagine visibili all'utente (stessa regola per REST e MCP). */
+export async function visibleTo<T extends { id: string; visibility: string; createdBy: string }>(pages: T[], userId: string) {
+  const permIds = new Set((await prisma.pagePermission.findMany({ where: { userId } })).map((p) => p.pageId));
+  return filterVisiblePages(pages, userId, permIds);
+}
+
+export type NewPage = {
+  workspaceId: string;
+  parentId?: string | null;
+  createdBy: string;
+  title?: string | null;
+  icon?: string | null;
+  isDatabase?: boolean;
+  databaseSchema?: unknown;
+  properties?: Record<string, unknown> | null;
+  content?: unknown[];
+  visibility?: string;
+  /** se il padre è un database, valida/normalizza le proprietà (MCP) */
+  normalizeProps?: (schema: unknown[], input: Record<string, unknown>) => Record<string, unknown>;
+};
+
+/** Crea una pagina / database / riga: unica implementazione per REST e MCP. */
+export async function createPage(input: NewPage, user: { id: string }) {
+  let parentIsDb = false;
+  let rowProps: Record<string, unknown> | null = input.properties && typeof input.properties === "object" ? { ...input.properties } : null;
+  if (input.parentId) {
+    const parent = await prisma.page.findUnique({ where: { id: input.parentId } });
+    if (!parent || parent.workspaceId !== input.workspaceId || parent.isArchived) throw new HttpError(400, "Pagina padre non valida");
+    if (!(await canWritePage(parent.id, user))) throw new HttpError(403, "Accesso negato alla pagina padre");
+    parentIsDb = parent.isDatabase;
+    if (parentIsDb) {
+      if (input.normalizeProps) rowProps = input.normalizeProps(parent.databaseSchema ? JSON.parse(parent.databaseSchema) : [], rowProps || {});
+      rowProps = { ...(rowProps || {}), __id: await nextRowId(parent.id) };
+    }
+  }
+  return prisma.page.create({
+    data: {
+      workspaceId: input.workspaceId,
+      parentId: input.parentId || null,
+      createdBy: input.createdBy,
+      title: input.title === undefined || input.title === null ? (parentIsDb ? "Nuova riga" : "Senza titolo") : String(input.title),
+      icon: input.icon || (parentIsDb ? "📄" : null),
+      isDatabase: !!input.isDatabase,
+      databaseSchema: input.databaseSchema ? JSON.stringify(input.databaseSchema) : null,
+      properties: rowProps ? JSON.stringify(rowProps) : null,
+      content: JSON.stringify(input.content || []),
+      // Regola §3.1: default PRIVATA, le righe di DB ereditano WORKSPACE
+      visibility: input.visibility || (parentIsDb ? "WORKSPACE" : "PRIVATE"),
+    },
   });
 }

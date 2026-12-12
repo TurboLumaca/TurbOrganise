@@ -1,7 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { getCurrentUser } from "@/lib/auth";
-import { canWritePage, filterVisiblePages } from "@/lib/perm";
+import { filterVisiblePages } from "@/lib/perm";
+import { createPage } from "@/lib/pages";
+import { z } from "zod";
+import { bodyOf, route } from "@/lib/http";
 
 /**
  * GET /api/pages?workspace_id=...&parent_id=...
@@ -42,54 +45,41 @@ export async function GET(req: NextRequest) {
   );
 }
 
+const NewPageBody = z.object({
+  workspace_id: z.string().min(1),
+  parent_id: z.string().nullish(),
+  title: z.union([z.string().max(500), z.number()]).nullish(),
+  icon: z.string().max(100).nullish(),
+  is_database: z.boolean().optional(),
+  database_schema: z.array(z.record(z.string(), z.unknown())).nullish(),
+  properties: z.record(z.string(), z.unknown()).nullish(),
+  content: z.array(z.unknown()).nullish(),
+  visibility: z.enum(["PRIVATE", "RESTRICTED", "WORKSPACE"]).optional(),
+});
+
 /** POST /api/pages — crea pagina, sottopagina, database o riga di database */
-export async function POST(req: NextRequest) {
+export const POST = route(async (req: NextRequest) => {
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: "Non autenticato" }, { status: 401 });
-  const body = await req.json();
-  const { workspace_id, parent_id, title, icon, is_database, database_schema, properties, content, visibility } = body;
-  if (!workspace_id) return NextResponse.json({ error: "workspace_id richiesto" }, { status: 400 });
+  const b = await bodyOf(req, NewPageBody);
   const membership = await prisma.workspaceMember.findUnique({
-    where: { workspaceId_userId: { workspaceId: workspace_id, userId: user.id } },
+    where: { workspaceId_userId: { workspaceId: b.workspace_id, userId: user.id } },
   });
   if (!membership) return NextResponse.json({ error: "Workspace non accessibile" }, { status: 403 });
-
-  let parentIsDb = false;
-  let rowProps: Record<string, unknown> | null = properties && typeof properties === "object" ? { ...properties } : null;
-  if (parent_id) {
-    const parent = await prisma.page.findUnique({ where: { id: parent_id } });
-    if (!parent || parent.workspaceId !== workspace_id || parent.isArchived)
-      return NextResponse.json({ error: "Pagina padre non valida" }, { status: 400 });
-    const canWrite = await canWritePage(parent.id, user);
-    if (!canWrite) return NextResponse.json({ error: "Accesso negato alla pagina padre" }, { status: 403 });
-    parentIsDb = parent.isDatabase;
-    if (parentIsDb) {
-      // Proprietà ID: numero progressivo per database, assegnato alla creazione della riga
-      const siblings = await prisma.page.findMany({ where: { parentId: parent.id }, select: { properties: true } });
-      let max = 0;
-      for (const s of siblings) {
-        try { max = Math.max(max, Number(JSON.parse(s.properties || "{}").__id) || 0); } catch {}
-      }
-      rowProps = { ...(rowProps || {}), __id: Math.max(max, siblings.length) + 1 };
-    }
-  }
-
-  const page = await prisma.page.create({
-    data: {
-      workspaceId: workspace_id,
-      parentId: parent_id || null,
+  const page = await createPage(
+    {
+      workspaceId: b.workspace_id,
+      parentId: b.parent_id,
       createdBy: user.id,
-      title: title === undefined || title === null
-        ? (parentIsDb ? "Nuova riga" : "Senza titolo")
-        : String(title),
-      icon: icon || (parentIsDb ? "📄" : null),
-      isDatabase: !!is_database,
-      databaseSchema: database_schema ? JSON.stringify(database_schema) : null,
-      properties: rowProps ? JSON.stringify(rowProps) : null,
-      content: JSON.stringify(content || []),
-      // Regola §3.1: default PRIVATA (privacy assoluta), le righe di DB ereditano WORKSPACE
-      visibility: visibility || (parentIsDb ? "WORKSPACE" : "PRIVATE"),
+      title: b.title === undefined || b.title === null ? null : String(b.title),
+      icon: b.icon,
+      isDatabase: b.is_database,
+      databaseSchema: b.database_schema,
+      properties: b.properties,
+      content: b.content ?? [],
+      visibility: b.visibility,
     },
-  });
+    user
+  );
   return NextResponse.json({ id: page.id, title: page.title, visibility: page.visibility });
-}
+});

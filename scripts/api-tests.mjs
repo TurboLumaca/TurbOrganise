@@ -618,6 +618,29 @@ test("Revisione: cestino ricorsivo, blocco ottimistico, SSRF", async (t) => {
     }
   });
 
+  await t.test("F12: corpi non validi → 400 (mai 500)", async () => {
+    const raw = (path, method, body) => fetch(BASE + path, { method, headers: { "Content-Type": "application/json", Cookie: A.jar.header() }, body });
+    assert.equal((await raw("/api/tokens", "POST", "{")).status, 400);
+    assert.equal((await raw("/api/workspaces", "POST", "[]")).status, 400);
+    assert.equal((await raw("/api/users", "POST", JSON.stringify({ workspace_id: ws.id }))).status, 400);
+    const p = await mk("Validazione", undefined);
+    assert.equal((await call(`/api/pages/${p}`, { method: "PATCH", jar: A.jar, body: { title: 123 } })).status, 400);
+    assert.equal((await call(`/api/pages/${p}/permissions`, { method: "POST", jar: A.jar, body: {} })).status, 400);
+    assert.equal((await call("/api/pages", { method: "POST", jar: A.jar, body: { title: "senza workspace" } })).status, 400);
+    assert.equal((await call("/api/trash", { method: "POST", jar: A.jar, body: {} })).status, 400);
+  });
+
+  await t.test("F18: righe create in parallelo (REST e MCP) hanno ID distinti e progressivi", async () => {
+    const d = (await call("/api/pages", { method: "POST", jar: A.jar, body: { workspace_id: ws.id, title: "DBid", is_database: true, database_schema: [{ id: "c1", name: "T", type: "text" }] } })).data.id;
+    await Promise.all(Array.from({ length: 8 }, (_, i) => mk(`r${i}`, d)));
+    const tok = (await call("/api/tokens", { method: "POST", jar: A.jar, body: { name: "ids" } })).data.token;
+    await jsonrpc(tok, "tools/call", { name: "create_page", arguments: { workspace_id: ws.id, parent_id: d, title: "m1" } });
+    const rows = (await db.query(`SELECT properties FROM pages WHERE "parentId" = $1`, [d])).rows.map((r) => JSON.parse(r.properties).__id);
+    assert.equal(rows.length, 9);
+    assert.equal(new Set(rows).size, 9, `ID duplicati: ${rows}`);
+    assert.equal(Math.max(...rows), 9);
+  });
+
   await t.test("F21: header anti-iframe", async () => {
     const r = await fetch(BASE + "/login");
     assert.equal(r.headers.get("x-frame-options"), "DENY");

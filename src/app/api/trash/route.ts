@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
+import { z } from "zod";
+import { bodyOf, route } from "@/lib/http";
 import { getCurrentUser } from "@/lib/auth";
 import { restoreTree, trashRoots } from "@/lib/pages";
 
@@ -14,15 +16,15 @@ export async function GET(req: NextRequest) {
 }
 
 /** POST: ripristina dal cestino */
-export async function POST(req: NextRequest) {
+export const POST = route(async (req: NextRequest) => {
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: "Non autenticato" }, { status: 401 });
-  const { id } = await req.json();
+  const { id } = await bodyOf(req, z.object({ id: z.string().min(1) }));
   const page = await prisma.page.findUnique({ where: { id } });
   if (!page || page.createdBy !== user.id) return NextResponse.json({ error: "Accesso negato" }, { status: 403 });
   await restoreTree(id);
   return NextResponse.json({ ok: true });
-}
+});
 
 /** DELETE: eliminazione definitiva */
 export async function DELETE(req: NextRequest) {

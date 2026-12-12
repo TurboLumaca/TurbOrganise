@@ -1,4 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
+import { z } from "zod";
+import { bodyOf, route } from "@/lib/http";
 import { randomBytes } from "node:crypto";
 import { prisma } from "@/lib/db";
 import { getCurrentUser } from "@/lib/auth";
@@ -51,7 +53,25 @@ export async function GET(_req: NextRequest, ctx: Ctx) {
 }
 
 /** PATCH: aggiornamento con optimistic locking (version) — specifiche §3.2 */
-export async function PATCH(req: NextRequest, ctx: Ctx) {
+const PatchBody = z.object({
+  title: z.string().max(500).optional(),
+  icon: z.string().max(100).nullish(),
+  content: z.array(z.unknown()).optional(),
+  properties: z.record(z.string(), z.unknown()).optional(),
+  databaseSchema: z.array(z.record(z.string(), z.unknown())).optional(),
+  databaseViews: z.union([z.array(z.unknown()), z.record(z.string(), z.unknown()), z.null()]).optional(),
+  coverUrl: z.string().nullish(),
+  visibility: z.string().optional(),
+  assigneeId: z.string().nullish(),
+  parentId: z.string().nullish(),
+  expectedVersion: z.number().int().optional(),
+  force: z.boolean().optional(),
+  publicShare: z.boolean().optional(),
+  contentAppend: z.array(z.unknown()).optional(),
+  propertiesPatch: z.record(z.string(), z.unknown()).optional(),
+});
+
+export const PATCH = route(async (req: NextRequest, ctx: Ctx) => {
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: "Non autenticato" }, { status: 401 });
   const { id } = await ctx.params;
@@ -59,7 +79,7 @@ export async function PATCH(req: NextRequest, ctx: Ctx) {
   if (!page) return NextResponse.json({ error: "Pagina non trovata" }, { status: 404 });
   if (!(await canWritePage(id, user))) return NextResponse.json({ error: "Accesso negato" }, { status: 403 });
 
-  const body = await req.json();
+  const body = await bodyOf(req, PatchBody);
   const { title, icon, content, properties, databaseSchema, databaseViews, coverUrl, visibility, assigneeId, parentId, expectedVersion, force, publicShare } = body;
 
   if (parentId) {
@@ -150,7 +170,7 @@ export async function PATCH(req: NextRequest, ctx: Ctx) {
     updatedAt: updated.updatedAt,
     publicToken: await readPublicToken(id),
   });
-}
+});
 
 async function readPublicToken(id: string): Promise<string | null> {
   const row = await prisma.page.findUnique({ where: { id }, select: { publicToken: true } });
