@@ -145,7 +145,10 @@ try {
   const db = pages.list.find((p) => p.isDatabase);
   if (db) {
     await page.evaluate(async ({ dbId, wsId }) => {
-      await fetch("/api/pages", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ workspace_id: wsId, parent_id: dbId, title: "Riga 1", properties: { Stato: "In corso" } }) });
+      // i valori delle righe sono salvati per id di colonna
+      const schema = (await fetch(`/api/pages/${dbId}`).then((r) => r.json())).databaseSchema || [];
+      const stato = schema.find((c) => c.name === "Stato");
+      await fetch("/api/pages", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ workspace_id: wsId, parent_id: dbId, title: "Riga 1", properties: stato ? { [stato.id]: "In corso" } : {} }) });
     }, { dbId: db.id, wsId: pages.id });
     await page.goto(`${base}/w/${ws}?p=${db.id}`, { waitUntil: "domcontentloaded" });
     await page.waitForSelector('[data-testid="db-view-board"]', { timeout: 15000 });

@@ -3,6 +3,7 @@ import { canReadPage, canWritePage } from "./perm";
 import { markdownToBlocks, blocksToMarkdown } from "./markdown";
 import { ConflictError, createPage, snapshotVersion, updatePageLocked, visibleTo } from "./pages";
 import { HttpError } from "./http";
+import { toNamed } from "./db-schema";
 
 export interface McpUser {
   id: string;
@@ -164,14 +165,14 @@ function normalizeProps(cols: Col[], input: Record<string, unknown>): Record<str
     if (["formula", "created_time", "created_by", "last_edited", "id"].includes(col.type)) {
       throw new Error(`La colonna «${k}» è calcolata e non si può impostare`);
     }
-    if (v === null) { out[k] = null; continue; }
+    if (v === null) { out[col.id] = null; continue; }
     if ((col.type === "select" || col.type === "status") && col.options && typeof v === "string" && !col.options.some((o) => o.label === v)) {
       throw new Error(`Valore «${v}» non valido per «${k}». Opzioni: ${col.options.map((o) => o.label).join(", ")}`);
     }
     if (col.type === "multiselect" && !Array.isArray(v)) throw new Error(`«${k}» richiede un elenco di valori`);
     if (col.type === "number" && typeof v !== "number") throw new Error(`«${k}» richiede un numero`);
     if (col.type === "checkbox" && typeof v !== "boolean") throw new Error(`«${k}» richiede true/false`);
-    out[k] = v;
+    out[col.id] = v; // i valori sono salvati per id di colonna
   }
   return out;
 }
@@ -243,6 +244,9 @@ export async function executeTool(
         await prisma.page.findMany({ where: { parentId: page.id, isArchived: false }, orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }] }),
         user.id
       );
+      const ownCols = page.isDatabase ? parseJson<Col[]>(page.databaseSchema, []) : [];
+      const parentPage = !page.isDatabase && page.parentId ? await prisma.page.findUnique({ where: { id: page.parentId }, select: { isDatabase: true, databaseSchema: true } }) : null;
+      const parentCols = parentPage?.isDatabase ? parseJson<Col[]>(parentPage.databaseSchema, []) : [];
       return {
         id: page.id,
         title: page.title,
@@ -253,12 +257,12 @@ export async function executeTool(
         visibility: page.visibility,
         version: page.version,
         url: await pageUrl(page, baseUrl),
-        properties: stripInternal(parseJson<Record<string, unknown> | null>(page.properties, null)),
+        properties: toNamed(stripInternal(parseJson<Record<string, unknown> | null>(page.properties, null)), parentCols),
         markdown: blocksToMarkdown(parseJson(page.content, [])),
         columns: page.isDatabase ? parseJson<Col[]>(page.databaseSchema, []).map((c) => ({ name: c.name, type: c.type, options: c.options?.map((o) => o.label) })) : undefined,
         subpages: page.isDatabase ? undefined : children.map((c) => ({ id: c.id, title: c.title, is_database: c.isDatabase })),
         rows: page.isDatabase
-          ? children.map((r) => ({ id: r.id, title: r.title, properties: stripInternal(parseJson<Record<string, unknown> | null>(r.properties, null)) }))
+          ? children.map((r) => ({ id: r.id, title: r.title, properties: toNamed(stripInternal(parseJson<Record<string, unknown> | null>(r.properties, null)), ownCols) }))
           : undefined,
       };
     }

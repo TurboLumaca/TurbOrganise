@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { getCurrentUser } from "@/lib/auth";
+import { toNamed, type Col } from "@/lib/db-schema";
 
 /**
  * GET /api/hub — Vista globale "Il mio Hub / Le mie Task" (§3.1):
@@ -28,11 +29,16 @@ export async function GET() {
     take: 50,
   });
 
+  // le proprietà sono salvate per id di colonna: l'Hub le mostra per nome
+  const parentIds = [...new Set(assigned.map((p) => p.parentId).filter((x): x is string => !!x))];
+  const parents = await prisma.page.findMany({ where: { id: { in: parentIds }, isDatabase: true }, select: { id: true, databaseSchema: true } });
+  const schemas = new Map(parents.map((p) => [p.id, (p.databaseSchema ? JSON.parse(p.databaseSchema) : []) as Col[]]));
+
   return NextResponse.json({
     assigned: assigned.map((p) => ({
       id: p.id, title: p.title, icon: p.icon, workspace: p.workspace.name,
       slug: p.workspace.slug, isDatabase: p.isDatabase,
-      properties: p.properties ? JSON.parse(p.properties) : null,
+      properties: p.properties ? toNamed(JSON.parse(p.properties), schemas.get(p.parentId ?? "") ?? []) : null,
       updatedAt: p.updatedAt,
     })),
     created: created.map((p) => ({

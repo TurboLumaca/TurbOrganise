@@ -32,7 +32,7 @@ try {
     { id: "c2", name: "Mail", type: "email" },
   ];
   const db = await api("/api/pages", { method: "POST", body: JSON.stringify({ workspace_id: wsId, title: "Prova DB", is_database: true, database_schema: schema }) });
-  await api("/api/pages", { method: "POST", body: JSON.stringify({ workspace_id: wsId, parent_id: db.id, title: "Riga uno", properties: { Stato: "Aperto" } }) });
+  await api("/api/pages", { method: "POST", body: JSON.stringify({ workspace_id: wsId, parent_id: db.id, title: "Riga uno", properties: { c1: "Aperto" } }) });
   await page.goto(`${base}/w/${slug}?p=${db.id}`, { waitUntil: "domcontentloaded" });
   await page.waitForSelector('[data-testid="db-settings-btn"]', { timeout: 20000 });
   await page.waitForTimeout(800);

@@ -17,6 +17,7 @@ import {
 import { Bar, BarChart, CartesianGrid, Cell, Legend, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { Settings2, ChevronLeft, ChevronRight, Copy, FileText, GripVertical, Plus, Search, Trash2, X } from "lucide-react";
 import { usePages } from "./PagesContext";
+import { toIds, toNamed } from "@/lib/db-schema";
 import { api, DbColumn, propsDiff } from "./types";
 import type { PageData } from "./PageView";
 import RowPanel from "./RowPanel";
@@ -60,9 +61,12 @@ export default function DatabaseView({
   onChanged: () => void;
   onRefresh: () => void;
 }) {
-  const [rows, setRows] = useState<RowT[]>([]);
+  // righe come arrivano dal server: valori per ID di colonna; `rows` li espone per nome (come li usa l'interfaccia)
+  const [rawRows, setRawRows] = useState<RowT[]>([]);
   const { pages: allPages } = usePages();
   const [columns, setColumns] = useState<DbColumn[]>(page.databaseSchema || []);
+  const rows = useMemo(() => rawRows.map((r) => ({ ...r, properties: toNamed(r.properties, columns) })), [rawRows, columns]);
+  const [schemaError, setSchemaError] = useState("");
   const [mode, setMode] = useState<ViewType>("table");
   const [members, setMembers] = useState<{ id: string; name: string }[]>([]);
   const [peekId, setPeekId] = useState<string | null>(null);
@@ -147,7 +151,7 @@ export default function DatabaseView({
 
   const loadRows = useCallback(async () => {
     // solo le righe di questo database (con proprietà); l'albero leggero arriva da usePages()
-    setRows(await api<RowT[]>(`/api/pages?workspace_id=${page.workspaceId}&parent_id=${page.id}`));
+    setRawRows(await api<RowT[]>(`/api/pages?workspace_id=${page.workspaceId}&parent_id=${page.id}`));
   }, [page.workspaceId, page.id]);
 
   useEffect(() => { loadRows(); }, [loadRows]);
@@ -155,10 +159,18 @@ export default function DatabaseView({
     api<{ id: string; name: string }[]>(`/api/users?workspace_id=${page.workspaceId}`).then(setMembers);
   }, [page.workspaceId]);
 
+  /** Aggiunta, eliminazione, ordine e visibilità delle colonne. Nomi e tipi passano da updateColumn. */
   const saveSchema = async (newCols: DbColumn[]) => {
+    const before = columns;
+    setSchemaError("");
     setColumns(newCols);
-    await api(`/api/pages/${page.id}`, { method: "PATCH", body: JSON.stringify({ databaseSchema: newCols }) });
-    onRefresh();
+    try {
+      await api(`/api/pages/${page.id}`, { method: "PATCH", body: JSON.stringify({ databaseSchema: newCols }) });
+      onRefresh();
+    } catch (e) {
+      setColumns(before);
+      setSchemaError((e as Error).message);
+    }
   };
 
   const updateRow = async (rowId: string, data: Record<string, unknown>) => {
@@ -166,7 +178,7 @@ export default function DatabaseView({
     if (data.properties && typeof data.properties === "object") {
       const { properties, ...rest } = data;
       const before = rows.find((r) => r.id === rowId)?.properties;
-      data = { ...rest, propertiesPatch: propsDiff(before, properties as Record<string, unknown>) };
+      data = { ...rest, propertiesPatch: toIds(propsDiff(before, properties as Record<string, unknown>), columns) };
     }
     await api(`/api/pages/${rowId}`, { method: "PATCH", body: JSON.stringify(data) });
     await loadRows();
@@ -181,7 +193,7 @@ export default function DatabaseView({
         workspace_id: page.workspaceId,
         parent_id: page.id,
         title: "Nuova riga",
-        ...(preset ? { properties: preset } : {}),
+        ...(preset ? { properties: toIds(preset, columns) } : {}),
       }),
     });
     await loadRows();
@@ -191,7 +203,7 @@ export default function DatabaseView({
 
   /** Ordine manuale delle righe (sortOrder), come il trascinamento di Notion. */
   const reorderRows = async (orderedIds: string[]) => {
-    setRows((prev) => orderedIds.map((id) => prev.find((r) => r.id === id)!).filter(Boolean));
+    setRawRows((prev) => orderedIds.map((id) => prev.find((r) => r.id === id)!).filter(Boolean));
     await api("/api/pages/reorder", { method: "POST", body: JSON.stringify({ parentId: page.id, orderedIds }) });
   };
   const moveRow = (dragId: string, targetId: string, after: boolean) => {
@@ -253,7 +265,7 @@ export default function DatabaseView({
       void _omit;
       await api("/api/pages", {
         method: "POST",
-        body: JSON.stringify({ workspace_id: page.workspaceId, parent_id: page.id, title: `${r.title} (copia)`, icon: r.icon, properties: props }),
+        body: JSON.stringify({ workspace_id: page.workspaceId, parent_id: page.id, title: `${r.title} (copia)`, icon: r.icon, properties: toIds(props, columns) }),
       });
     }
     await loadRows();
@@ -264,7 +276,7 @@ export default function DatabaseView({
     await Promise.all(
       ids.map((id) => {
         const r = rows.find((x) => x.id === id);
-        return api(`/api/pages/${id}`, { method: "PATCH", body: JSON.stringify({ propertiesPatch: { [col.name]: value } }) });
+        return api(`/api/pages/${id}`, { method: "PATCH", body: JSON.stringify({ propertiesPatch: { [col.id]: value } }) });
       })
     );
     await loadRows();
@@ -276,6 +288,10 @@ export default function DatabaseView({
     const name = values.name?.trim();
     const type = values.type || "select";
     if (!name) return;
+    if (columns.some((c) => c.name.trim().toLowerCase() === name.toLowerCase())) {
+      setSchemaError(`Esiste già una colonna chiamata «${name}»`);
+      return;
+    }
     let options: { label: string; color: string }[] | undefined;
     if (type === "select" || type === "multiselect") {
       options = (values.options || "")
@@ -305,18 +321,41 @@ export default function DatabaseView({
     if (col.type === "formula" && values.formula !== undefined) extra.formula = values.formula;
     if (col.type === "id" && values.prefix !== undefined) extra.prefix = values.prefix.trim().toUpperCase() || undefined;
     const newName = values.name.trim();
-    await saveSchema(columns.map((c) => (c.id === col.id ? { ...c, name: newName, options: newOptions, ...extra } : c)));
-    // i valori sono salvati per nome di colonna: se il nome cambia, sposta i valori delle righe
-    if (newName !== col.name) {
-      await Promise.all(
-        rows
-          .filter((r) => r.properties && col.name in r.properties)
-          .map((r) => {
-            const { [col.name]: v, ...rest } = r.properties || {};
-            return api(`/api/pages/${r.id}`, { method: "PATCH", body: JSON.stringify({ properties: { ...rest, [newName]: v }, force: true }) });
-          })
-      );
+    // opzioni rinominate (stessa posizione, etichetta diversa): i valori delle righe vengono migrati dal server
+    const optionRenames: Record<string, string> = {};
+    (col.options || []).forEach((o, i) => {
+      const n = newOptions?.[i];
+      if (n && n.label !== o.label && newOptions!.length >= (col.options || []).length) optionRenames[o.label] = n.label;
+    });
+    await updateColumn(col.id, {
+      name: newName,
+      ...(newOptions ? { options: newOptions } : {}),
+      ...(Object.keys(optionRenames).length ? { optionRenames } : {}),
+      ...extra,
+    });
+  };
+
+  /** Modifica di una colonna (nome, tipo, opzioni…): una sola chiamata transazionale sul server. */
+  const updateColumn = async (columnId: string, patch: Record<string, unknown>) => {
+    const old = columns.find((c) => c.id === columnId);
+    setSchemaError("");
+    try {
+      const r = await api<{ databaseSchema: DbColumn[]; databaseViews: DbViewDef[] | null }>(`/api/pages/${page.id}/schema`, {
+        method: "PATCH",
+        body: JSON.stringify({ columnId, ...patch }),
+      });
+      if (viewsSaveTimer.current) clearTimeout(viewsSaveTimer.current);
+      setColumns(r.databaseSchema);
+      if (r.databaseViews) {
+        setViews(r.databaseViews);
+        const av = r.databaseViews.find((v) => v.id === activeViewId) || r.databaseViews[0];
+        if (av) { setFilterCol(av.filterCol || ""); setFilterValue(av.filterValue || ""); setSort(av.sort || null); }
+      }
+      onRefresh();
       await loadRows();
+    } catch (e) {
+      setSchemaError((e as Error).message);
+      void old;
     }
   };
 
@@ -368,7 +407,7 @@ export default function DatabaseView({
     }
     if ((row.properties?.[groupColumn.name] ?? null) === value) return;
     const props = { ...(row.properties || {}), [groupColumn.name]: value };
-    setRows((prev) => prev.map((r) => (r.id === rowId ? { ...r, properties: props } : r)));
+    setRawRows((prev) => prev.map((r) => (r.id === rowId ? { ...r, properties: toIds(props, columns) } : r)));
     void updateRow(rowId, { properties: props });
   };
   // preferisce le schede (riordino) alle colonne (cambio stato)
@@ -453,6 +492,13 @@ export default function DatabaseView({
         onDelete={deleteView}
         onReorder={(ids) => persistViews(ids.map((id) => views.find((v) => v.id === id)!).filter(Boolean))}
       />
+
+      {schemaError && (
+        <div role="alert" data-testid="schema-error" className="mb-3 flex items-center justify-between gap-3 rounded-lg px-3 py-2 text-xs" style={{ color: "var(--app-amber-ink)" }}>
+          <span>{schemaError}</span>
+          <button type="button" className="underline" onClick={() => setSchemaError("")}>Chiudi</button>
+        </div>
+      )}
 
       {/* Toolbar: layout della vista attiva, ricerca, filtro, ordinamento */}
       <div className="mb-4 flex flex-wrap items-center gap-2">
@@ -618,7 +664,7 @@ export default function DatabaseView({
                         {Object.entries(TYPE_LABEL).map(([type, label]) => (
                           <DropdownMenuItem
                             key={type}
-                            onSelect={() => saveSchema(columns.map((col) => col.id === c.id ? { ...col, type: type as DbColumn["type"] } : col))}
+                            onSelect={() => void updateColumn(c.id, { type })}
                           >
                             Tipo: {label}
                           </DropdownMenuItem>
@@ -870,7 +916,7 @@ export default function DatabaseView({
             onGroup={(name) => patchActive({ groupBy: name })}
             onAddProp={() => setNewColOpen(true)}
             onEditProp={setRenameCol}
-            onChangeType={(c, type) => void saveSchema(columns.map((col) => (col.id === c.id ? { ...col, type } : col)))}
+            onChangeType={(c, type) => void updateColumn(c.id, { type })}
             onDeleteProp={(c) => void saveSchema(columns.filter((col) => col.id !== c.id))}
             onReorderProps={(cols) => void saveSchema(cols)}
           />

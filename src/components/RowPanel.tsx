@@ -1,9 +1,10 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { motion } from "motion/react";
 import { Calendar, Expand, User, X } from "lucide-react";
 import Editor from "./Editor";
+import { toIds, toNamed } from "@/lib/db-schema";
 import { usePages } from "./PagesContext";
 import { api, ApiError, DbColumn, propsDiff } from "./types";
 import type { PageData } from "./PageView";
@@ -34,8 +35,10 @@ export default function RowPanel({
   onExpand: (id: string) => void;
   onChanged: () => void;
 }) {
-  const [row, setRow] = useState<PageData | null>(null);
+  const [rawRow, setRow] = useState<PageData | null>(null);
   const [columns, setColumns] = useState<DbColumn[]>([]);
+  // valori salvati per ID di colonna → esposti per nome all'interfaccia
+  const row = useMemo(() => (rawRow ? { ...rawRow, properties: toNamed(rawRow.properties, columns) } : null), [rawRow, columns]);
   const [members, setMembers] = useState<MemberT[]>([]);
   const { pages } = usePages();
   const [title, setTitle] = useState("");
@@ -75,7 +78,7 @@ export default function RowPanel({
     let body: Record<string, unknown> = data;
     if (data.properties && typeof data.properties === "object") {
       const { properties, ...rest } = data;
-      body = { ...rest, propertiesPatch: propsDiff(row?.properties, properties as Record<string, unknown>) };
+      body = { ...rest, propertiesPatch: toIds(propsDiff(row?.properties, properties as Record<string, unknown>), columns) };
     }
     if (body.content !== undefined) body = { ...body, expectedVersion: versionRef.current };
     try {

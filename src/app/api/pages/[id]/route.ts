@@ -4,6 +4,7 @@ import { bodyOf, route } from "@/lib/http";
 import { randomBytes } from "node:crypto";
 import { prisma } from "@/lib/db";
 import { getCurrentUser } from "@/lib/auth";
+import { duplicateName } from "@/lib/db-schema";
 import { canReadPage, canWritePage } from "@/lib/perm";
 import { ConflictError, archiveTree, snapshotVersion, updatePageLocked } from "@/lib/pages";
 
@@ -99,6 +100,11 @@ export const PATCH = route(async (req: NextRequest, ctx: Ctx) => {
       }
       cursor = parent.parentId;
     }
+  }
+
+  if (databaseSchema) {
+    const dup = duplicateName(databaseSchema as { name: string }[]);
+    if (dup) return NextResponse.json({ error: `Esiste già una colonna chiamata «${dup}»` }, { status: 409 });
   }
 
   const data: Record<string, unknown> = {};

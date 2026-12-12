@@ -121,10 +121,10 @@ try {
   check("modifica in una copia appare nell'altra", (await page.locator('[data-testid="synced-inner"]').innerText()).includes("modificato"), await page.locator('[data-testid="synced-inner"]').innerText());
 
   // ---------- Timeline ----------
-  const tl = await mk({ title: "Progetti", is_database: true, database_schema: [{ name: "Inizio", type: "date" }, { name: "Fine", type: "date" }] });
+  const tl = await mk({ title: "Progetti", is_database: true, database_schema: [{ id: "c_in", name: "Inizio", type: "date" }, { id: "c_fi", name: "Fine", type: "date" }] });
   const d0 = new Date(); const ymd = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
   const plus = (n) => ymd(new Date(d0.getFullYear(), d0.getMonth(), d0.getDate() + n));
-  const row = await api("/api/pages", { method: "POST", body: JSON.stringify({ workspace_id: wsId, parent_id: tl.id, title: "Lancio", properties: { Inizio: plus(0), Fine: plus(3) } }) });
+  const row = await api("/api/pages", { method: "POST", body: JSON.stringify({ workspace_id: wsId, parent_id: tl.id, title: "Lancio", properties: { c_in: plus(0), c_fi: plus(3) } }) });
   await open(tl.id, '[data-testid="db-view-timeline"]');
   await page.click('[data-testid="db-view-timeline"]');
   await page.waitForSelector('[data-testid="timeline-bar-Lancio"]');
@@ -136,7 +136,7 @@ try {
   await page.mouse.up();
   await page.waitForTimeout(1200);
   const moved = (await api(`/api/pages/${row.id}`)).properties;
-  check("timeline: trascinare sposta inizio e fine", moved.Inizio === plus(2) && moved.Fine === plus(5), JSON.stringify(moved));
+  check("timeline: trascinare sposta inizio e fine", moved.c_in === plus(2) && moved.c_fi === plus(5), JSON.stringify(moved));
   const rz = await page.locator('[data-testid="timeline-resize-Lancio"]').boundingBox();
   await page.mouse.move(rz.x + 3, rz.y + 5);
   await page.mouse.down();
@@ -144,7 +144,7 @@ try {
   await page.mouse.up();
   await page.waitForTimeout(1200);
   const resized = (await api(`/api/pages/${row.id}`)).properties;
-  check("timeline: il bordo cambia solo la fine", resized.Inizio === plus(2) && resized.Fine === plus(6), JSON.stringify(resized));
+  check("timeline: il bordo cambia solo la fine", resized.c_in === plus(2) && resized.c_fi === plus(6), JSON.stringify(resized));
 
   // ---------- Ricerca con filtri ----------
   const madre = await mk({ title: "Archivio ricette", content: [] });

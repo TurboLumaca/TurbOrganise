@@ -226,21 +226,21 @@ test("Database: schema, righe, proprietà", async (t) => {
   });
 
   await t.test("crea riga → eredita WORKSPACE e parent=database", async () => {
-    const r = await call("/api/pages", { method: "POST", jar: A.jar, body: { workspace_id: wsA.id, parent_id: dbId, title: "Riga uno", properties: { Stato: "Da fare", Punti: 3 } } });
+    const r = await call("/api/pages", { method: "POST", jar: A.jar, body: { workspace_id: wsA.id, parent_id: dbId, title: "Riga uno", properties: { c1: "Da fare", c2: 3 } } });
     assert.equal(r.status, 200);
     rowId = r.data.id;
     assert.equal(r.data.visibility, "WORKSPACE");
     const g = await call(`/api/pages/${rowId}`, { jar: A.jar });
     assert.equal(g.data.parentId, dbId);
-    assert.equal(g.data.properties["Stato"], "Da fare");
+    assert.equal(g.data.properties["c1"], "Da fare");
   });
 
   await t.test("PATCH proprietà riga (drag kanban equivale a questo)", async () => {
-    const p = await call(`/api/pages/${rowId}`, { method: "PATCH", jar: A.jar, body: { properties: { Stato: "Fatto", Punti: 5 }, force: true } });
+    const p = await call(`/api/pages/${rowId}`, { method: "PATCH", jar: A.jar, body: { properties: { c1: "Fatto", c2: 5 }, force: true } });
     assert.equal(p.status, 200);
     const g = await call(`/api/pages/${rowId}`, { jar: A.jar });
-    assert.equal(g.data.properties["Stato"], "Fatto");
-    assert.equal(g.data.properties["Punti"], 5);
+    assert.equal(g.data.properties["c1"], "Fatto");
+    assert.equal(g.data.properties["c2"], 5);
   });
 
   await t.test("F4: ?parent_id= restituisce le righe del database con proprietà", async () => {
@@ -358,7 +358,7 @@ test("Hub e utenti", async (t) => {
   const A = await ownerLogin();
   const wsA = (await call("/api/workspaces", { jar: A.jar })).data[0];
   const db = (await call("/api/pages", { method: "POST", jar: A.jar, body: { workspace_id: wsA.id, title: `HubDB ${stamp}`, is_database: true, database_schema: [{ id: "c1", name: "Assegnatario", type: "user" }] } })).data.id;
-  const row = await call("/api/pages", { method: "POST", jar: A.jar, body: { workspace_id: wsA.id, parent_id: db, title: "task per me", properties: { Assegnatario: `Hubber ${stamp}` } } });
+  const row = await call("/api/pages", { method: "POST", jar: A.jar, body: { workspace_id: wsA.id, parent_id: db, title: "task per me", properties: { c1: `Hubber ${stamp}` } } });
   await call(`/api/pages/${row.data.id}`, { method: "PATCH", jar: A.jar, body: { assigneeId: A.user.id, force: true } });
   await t.test("GET /api/hub include le righe assegnate", async () => {
     const h = await call("/api/hub", { jar: A.jar });
@@ -611,12 +611,12 @@ test("Revisione: cestino ricorsivo, blocco ottimistico, SSRF", async (t) => {
   await t.test("propertiesPatch: modifica una colonna senza toccare le altre", async () => {
     const db1 = (await call("/api/pages", { method: "POST", jar: A.jar, body: { workspace_id: ws.id, title: "DBpatch", is_database: true,
       database_schema: [{ id: "c1", name: "A", type: "text" }, { id: "c2", name: "B", type: "text" }] } })).data.id;
-    const row = await mk("riga", db1, { properties: { A: "1", B: "2" } });
-    await call(`/api/pages/${row}`, { method: "PATCH", jar: A.jar, body: { propertiesPatch: { A: "uno" } } });
-    await call(`/api/pages/${row}`, { method: "PATCH", jar: A.jar, body: { propertiesPatch: { B: null } } });
+    const row = await mk("riga", db1, { properties: { c1: "1", c2: "2" } });
+    await call(`/api/pages/${row}`, { method: "PATCH", jar: A.jar, body: { propertiesPatch: { c1: "uno" } } });
+    await call(`/api/pages/${row}`, { method: "PATCH", jar: A.jar, body: { propertiesPatch: { c2: null } } });
     const g = (await call(`/api/pages/${row}`, { jar: A.jar })).data;
-    assert.equal(g.properties.A, "uno");
-    assert.ok(!("B" in g.properties));
+    assert.equal(g.properties.c1, "uno");
+    assert.ok(!("c2" in g.properties));
   });
 
   await t.test("F14: IPv6 mappato su IPv4 privato rifiutato nell'anteprima link", async () => {
@@ -647,6 +647,76 @@ test("Revisione: cestino ricorsivo, blocco ottimistico, SSRF", async (t) => {
     assert.equal(rows.length, 9);
     assert.equal(new Set(rows).size, 9, `ID duplicati: ${rows}`);
     assert.equal(Math.max(...rows), 9);
+  });
+
+  await t.test("F3/F8: rinomina colonna transazionale; valori per id; viste e formule aggiornate; nome duplicato → 409", async () => {
+    const schema = [
+      { id: "cs", name: "Stato", type: "select", options: [{ label: "Da fare", color: "#111" }, { label: "Fatto", color: "#222" }] },
+      { id: "cn", name: "Costo", type: "number" },
+      { id: "cf", name: "Doppio", type: "formula", formula: 'prop("Costo") * 2' },
+    ];
+    const d = (await call("/api/pages", { method: "POST", jar: A.jar, body: { workspace_id: ws.id, title: "DBschema", is_database: true, database_schema: schema } })).data.id;
+    await call(`/api/pages/${d}`, { method: "PATCH", jar: A.jar, body: { databaseViews: [{ id: "v1", name: "Tab", type: "table", filterCol: "Costo", sort: { name: "Costo", dir: "asc" }, groupBy: "Stato" }] } });
+    const r1 = await mk("r1", d, { properties: { cs: "Da fare", cn: "7" } });
+    const ren = await call(`/api/pages/${d}/schema`, { method: "PATCH", jar: A.jar, body: { columnId: "cn", name: "Prezzo" } });
+    assert.equal(ren.status, 200);
+    const g = (await call(`/api/pages/${d}`, { jar: A.jar })).data;
+    assert.equal(g.databaseSchema.find((c) => c.id === "cn").name, "Prezzo");
+    assert.equal(g.databaseSchema.find((c) => c.id === "cf").formula, 'prop("Prezzo") * 2', "formula aggiornata");
+    assert.equal(g.databaseViews[0].filterCol, "Prezzo");
+    assert.equal(g.databaseViews[0].sort.name, "Prezzo");
+    assert.equal(g.databaseViews[0].groupBy, "Stato", "riferimenti ad altre colonne invariati");
+    const row = (await call(`/api/pages/${r1}`, { jar: A.jar })).data;
+    assert.equal(row.properties.cn, "7", "il valore della riga non si è mosso: è salvato per id");
+    const dup = await call(`/api/pages/${d}/schema`, { method: "PATCH", jar: A.jar, body: { columnId: "cs", name: "prezzo" } });
+    assert.equal(dup.status, 409);
+    const g2 = (await call(`/api/pages/${d}`, { jar: A.jar })).data;
+    assert.equal(g2.databaseSchema.find((c) => c.id === "cs").name, "Stato", "rinomina rifiutata: nulla è cambiato");
+    const dup2 = await call(`/api/pages/${d}`, { method: "PATCH", jar: A.jar, body: { databaseSchema: [...schema, { id: "x", name: "STATO", type: "text" }] } });
+    assert.equal(dup2.status, 409, "schema con nomi duplicati rifiutato");
+  });
+
+  await t.test("F8: cambio tipo converte i valori; opzioni rinominate migrano i valori", async () => {
+    const schema = [
+      { id: "cs", name: "Stato", type: "select", options: [{ label: "Da fare", color: "#111" }, { label: "Fatto", color: "#222" }] },
+      { id: "cn", name: "Num", type: "text" },
+    ];
+    const d = (await call("/api/pages", { method: "POST", jar: A.jar, body: { workspace_id: ws.id, title: "DBtipi", is_database: true, database_schema: schema } })).data.id;
+    const r1 = await mk("a", d, { properties: { cs: "Da fare", cn: "12,5" } });
+    const r2 = await mk("b", d, { properties: { cs: "Fatto", cn: "abc" } });
+    // opzione rinominata: i valori seguono
+    let r = await call(`/api/pages/${d}/schema`, { method: "PATCH", jar: A.jar, body: { columnId: "cs", options: [{ label: "Todo", color: "#111" }, { label: "Fatto", color: "#222" }], optionRenames: { "Da fare": "Todo" } } });
+    assert.equal(r.status, 200);
+    assert.equal((await call(`/api/pages/${r1}`, { jar: A.jar })).data.properties.cs, "Todo");
+    // select → multiselect: il valore diventa un array
+    r = await call(`/api/pages/${d}/schema`, { method: "PATCH", jar: A.jar, body: { columnId: "cs", type: "multiselect" } });
+    assert.equal(r.status, 200);
+    assert.deepEqual((await call(`/api/pages/${r1}`, { jar: A.jar })).data.properties.cs, ["Todo"]);
+    // testo → numero: "12,5" → 12.5, "abc" → vuoto
+    r = await call(`/api/pages/${d}/schema`, { method: "PATCH", jar: A.jar, body: { columnId: "cn", type: "number" } });
+    assert.equal(r.status, 200);
+    assert.equal((await call(`/api/pages/${r1}`, { jar: A.jar })).data.properties.cn, 12.5);
+    assert.ok(!("cn" in (await call(`/api/pages/${r2}`, { jar: A.jar })).data.properties));
+    // testo → select: i valori diventano opzioni
+    const r3 = await mk("c", d, { properties: { cn: 5 } });
+    void r3;
+    r = await call(`/api/pages/${d}/schema`, { method: "PATCH", jar: A.jar, body: { columnId: "cn", type: "select" } });
+    const cols = (await call(`/api/pages/${d}`, { jar: A.jar })).data.databaseSchema;
+    assert.ok(cols.find((c) => c.id === "cn").options.some((o) => o.label === "12.5"), "opzione creata dal valore");
+  });
+
+  await t.test("F3/MCP: i valori via MCP usano i nomi, ma sono salvati per id", async () => {
+    const tok = (await call("/api/tokens", { method: "POST", jar: A.jar, body: { name: "ids2" } })).data.token;
+    const rpc = async (name, args) => JSON.parse((await jsonrpc(tok, "tools/call", { name, arguments: args })).data.result.content[0].text);
+    const d = await rpc("create_database", { workspace_id: ws.id, title: "MCPcols", schema: [{ name: "Priorità", type: "select", options: ["Alta", "Bassa"] }] });
+    const row = await rpc("create_page", { workspace_id: ws.id, parent_id: d.id, title: "x", properties: { Priorità: "Alta" } });
+    const raw = (await db.query(`SELECT properties FROM pages WHERE id = $1`, [row.id])).rows[0].properties;
+    const stored = JSON.parse(raw);
+    assert.ok(!("Priorità" in stored), "non salvato per nome");
+    assert.ok(Object.values(stored).includes("Alta"));
+    await call(`/api/pages/${d.id}/schema`, { method: "PATCH", jar: A.jar, body: { columnId: Object.keys(stored).find((k) => k !== "__id"), name: "Urgenza" } });
+    const back = await rpc("get_page", { page_id: row.id });
+    assert.equal(back.properties.Urgenza, "Alta", "dopo la rinomina i valori seguono la colonna");
   });
 
   await t.test("F21: header anti-iframe", async () => {

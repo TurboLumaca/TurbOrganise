@@ -147,7 +147,12 @@ export async function createPage(input: NewPage, user: { id: string }) {
       title: input.title === undefined || input.title === null ? (parentIsDb ? "Nuova riga" : "Senza titolo") : String(input.title),
       icon: input.icon || (parentIsDb ? "📄" : null),
       isDatabase: !!input.isDatabase,
-      databaseSchema: input.databaseSchema ? JSON.stringify(input.databaseSchema) : null,
+      // ogni colonna ha un id stabile: i valori delle righe sono salvati per id
+      databaseSchema: Array.isArray(input.databaseSchema)
+        ? JSON.stringify(
+            (input.databaseSchema as Record<string, unknown>[]).map((c, i) => ({ ...c, id: typeof c.id === "string" && c.id ? c.id : `col_${Date.now().toString(36)}${i}` }))
+          )
+        : null,
       properties: rowProps ? JSON.stringify(rowProps) : null,
       content: JSON.stringify(input.content || []),
       // Regola §3.1: default PRIVATA, le righe di DB ereditano WORKSPACE
