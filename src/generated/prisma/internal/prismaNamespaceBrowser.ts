@@ -56,6 +56,7 @@ export const ModelName = {
   PagePermission: 'PagePermission',
   PageVersion: 'PageVersion',
   Comment: 'Comment',
+  LoginAttempt: 'LoginAttempt',
   ApiToken: 'ApiToken',
   Session: 'Session',
   FileBlob: 'FileBlob',
@@ -174,6 +175,15 @@ export const CommentScalarFieldEnum = {
 } as const
 
 export type CommentScalarFieldEnum = (typeof CommentScalarFieldEnum)[keyof typeof CommentScalarFieldEnum]
+
+
+export const LoginAttemptScalarFieldEnum = {
+  key: 'key',
+  count: 'count',
+  until: 'until'
+} as const
+
+export type LoginAttemptScalarFieldEnum = (typeof LoginAttemptScalarFieldEnum)[keyof typeof LoginAttemptScalarFieldEnum]
 
 
 export const ApiTokenScalarFieldEnum = {

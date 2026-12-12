@@ -149,6 +149,15 @@ model Comment {
   @@map("comments")
 }
 
+// ---------- Freno ai tentativi di accesso (condiviso tra le istanze serverless) ----------
+model LoginAttempt {
+  key   String   @id
+  count Int      @default(0)
+  until DateTime
+
+  @@map("login_attempts")
+}
+
 // ---------- Token per MCP Server remoto ----------
 model ApiToken {
   id         String    @id @default(cuid())

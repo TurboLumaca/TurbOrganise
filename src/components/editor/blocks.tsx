@@ -20,7 +20,9 @@ export function embedUrl(raw: string): string | null {
   } catch {
     return null;
   }
-  if (u.protocol !== "https:" && u.protocol !== "http:") return null;
+  // solo https, e mai la stessa origine dell'app (con allow-same-origin avrebbe pieni privilegi)
+  if (u.protocol !== "https:") return null;
+  if (typeof location !== "undefined" && u.origin === location.origin) return null;
   const host = u.hostname.replace(/^www\./, "");
   if (host === "youtube.com" || host === "m.youtube.com") {
     const v = u.searchParams.get("v");

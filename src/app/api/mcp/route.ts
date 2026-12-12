@@ -72,6 +72,8 @@ async function handle(msg: Rpc, user: McpUser, baseUrl: string): Promise<object 
   }
 }
 
+const MAX_BATCH = 20;
+
 export async function POST(req: NextRequest) {
   const user =
     (await getUserFromBearer(req.headers.get("authorization"))) ||
@@ -91,6 +93,9 @@ export async function POST(req: NextRequest) {
   const mcpUser: McpUser = { id: user.id, name: user.name, email: user.email };
 
   if (Array.isArray(body)) {
+    if (body.length > MAX_BATCH) {
+      return NextResponse.json({ jsonrpc: "2.0", error: { code: -32600, message: `Troppe richieste in un batch (massimo ${MAX_BATCH})` }, id: null }, { status: 400 });
+    }
     const out = (await Promise.all(body.map((m) => handle(m as Rpc, mcpUser, baseUrl)))).filter(Boolean);
     return out.length ? NextResponse.json(out) : new NextResponse(null, { status: 202 });
   }

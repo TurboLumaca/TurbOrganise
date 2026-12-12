@@ -77,6 +77,11 @@ export type PageVersion = Prisma.PageVersionModel
  */
 export type Comment = Prisma.CommentModel
 /**
+ * Model LoginAttempt
+ * 
+ */
+export type LoginAttempt = Prisma.LoginAttemptModel
+/**
  * Model ApiToken
  * 
  */

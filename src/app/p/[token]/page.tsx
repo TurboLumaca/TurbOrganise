@@ -4,6 +4,9 @@ import { coverStyle } from "@/lib/cover";
 
 export const dynamic = "force-dynamic";
 
+// Il link pubblico non deve finire nei motori di ricerca
+export const metadata = { robots: { index: false, follow: false } };
+
 
 function textOf(node: unknown): string {
   if (!node) return "";
@@ -16,8 +19,40 @@ function textOf(node: unknown): string {
   return "";
 }
 
+type PBlock = { id?: string; type?: string; props?: Record<string, unknown>; content?: unknown; children?: PBlock[] };
+
+/** Blocchi in sola lettura, in modo ricorsivo (figli di liste e toggle) e con la numerazione corretta. */
+function BlockList({ blocks, depth = 0 }: { blocks: PBlock[]; depth?: number }) {
+  let n = 0;
+  return (
+    <div className={depth ? "ml-5 space-y-2" : "space-y-3"}>
+      {blocks.map((b, i) => {
+        n = b.type === "numberedListItem" ? n + 1 : 0;
+        const text = textOf(b.content);
+        const key = b.id || String(i);
+        const kids = Array.isArray(b.children) && b.children.length ? <BlockList blocks={b.children} depth={depth + 1} /> : null;
+        let head: React.ReactNode = null;
+        if (b.type === "heading") {
+          const level = Number(b.props?.level || 1);
+          const cls = level <= 1 ? "text-2xl font-bold" : level === 2 ? "text-xl font-semibold" : "text-lg font-semibold";
+          head = <p className={cls}>{text}</p>;
+        } else if (b.type === "checkListItem") head = <p>{b.props?.checked ? "☑" : "☐"} {text}</p>;
+        else if (b.type === "bulletListItem") head = <p>• {text}</p>;
+        else if (b.type === "numberedListItem") head = <p>{`${n}. ${text}`}</p>;
+        else if (b.type === "toggleListItem") head = <p>▸ {text}</p>;
+        else if (b.type === "image" && typeof b.props?.url === "string") {
+          // eslint-disable-next-line @next/next/no-img-element
+          head = <img src={b.props.url} alt="" className="max-h-80 max-w-full rounded-lg" />;
+        } else if (text) head = <p className="whitespace-pre-wrap">{text}</p>;
+        if (!head && !kids) return null;
+        return <div key={key}>{head}{kids}</div>;
+      })}
+    </div>
+  );
+}
+
 function Blocks({ raw }: { raw: string | null }) {
-  let blocks: { id?: string; type?: string; props?: Record<string, unknown>; content?: unknown; children?: unknown[] }[] = [];
+  let blocks: PBlock[] = [];
   try {
     const parsed = raw ? JSON.parse(raw) : [];
     if (Array.isArray(parsed)) blocks = parsed;
@@ -26,26 +61,8 @@ function Blocks({ raw }: { raw: string | null }) {
   }
   if (!blocks.length) return <p className="text-sm text-app-text3">Questa pagina non ha ancora testo.</p>;
   return (
-    <div className="space-y-3 text-[15px] leading-relaxed text-app-text">
-      {blocks.map((b, i) => {
-        const text = textOf(b.content);
-        const key = b.id || String(i);
-        if (b.type === "heading") {
-          const level = Number(b.props?.level || 1);
-          const cls = level <= 1 ? "text-2xl font-bold" : level === 2 ? "text-xl font-semibold" : "text-lg font-semibold";
-          return <p key={key} className={cls}>{text}</p>;
-        }
-        if (b.type === "checkListItem") {
-          return <p key={key}>{b.props?.checked ? "☑" : "☐"} {text}</p>;
-        }
-        if (b.type === "bulletListItem") return <p key={key}>• {text}</p>;
-        if (b.type === "numberedListItem") return <p key={key}>1. {text}</p>;
-        if (b.type === "image" && typeof b.props?.url === "string") {
-          return <img key={key} src={b.props.url} alt="" className="max-h-80 max-w-full rounded-lg" />;
-        }
-        if (!text) return null;
-        return <p key={key} className="whitespace-pre-wrap">{text}</p>;
-      })}
+    <div className="text-[15px] leading-relaxed text-app-text">
+      <BlockList blocks={blocks} />
     </div>
   );
 }
@@ -61,7 +78,7 @@ export default async function PublicPage({ params }: { params: Promise<{ token: 
   const isDb = page.isDatabase;
   const children = isDb
     ? await prisma.page.findMany({
-        where: { parentId: page.id, isArchived: false, NOT: { visibility: "PRIVATE" } },
+        where: { parentId: page.id, isArchived: false, visibility: "WORKSPACE" },
         select: { id: true, title: true, icon: true },
         orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
       })

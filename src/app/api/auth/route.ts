@@ -27,18 +27,25 @@ export async function GET() {
   });
 }
 
-// Freno semplice ai tentativi di accesso (per istanza server).
-const attempts = new Map<string, { n: number; until: number }>();
-function throttled(key: string) {
-  const a = attempts.get(key);
-  return !!a && a.n >= 5 && a.until > Date.now();
+// Freno ai tentativi di accesso: contatore nel database (vale per tutte le istanze serverless).
+// Chiave = email: l'intestazione x-forwarded-for è falsificabile e non va usata come chiave.
+const MAX_ATTEMPTS = 5;
+async function throttled(key: string) {
+  const rows = await prisma.$queryRaw<{ count: number }[]>`SELECT count FROM login_attempts WHERE key = ${key} AND until > now()`;
+  return (rows[0]?.count ?? 0) >= MAX_ATTEMPTS;
 }
-function fail(key: string) {
-  const a = attempts.get(key) ?? { n: 0, until: 0 };
-  a.n += 1;
-  a.until = Date.now() + 60_000;
-  attempts.set(key, a);
+async function fail(key: string) {
+  await prisma.$executeRaw`
+    INSERT INTO login_attempts (key, count, until) VALUES (${key}, 1, now() + interval '60 seconds')
+    ON CONFLICT (key) DO UPDATE SET
+      count = CASE WHEN login_attempts.until > now() THEN login_attempts.count + 1 ELSE 1 END,
+      until = now() + interval '60 seconds'`;
 }
+async function clearAttempts(key: string) {
+  await prisma.$executeRaw`DELETE FROM login_attempts WHERE key = ${key}`;
+}
+// Hash fittizio: anche per email inesistenti si esegue scrypt, così il tempo di risposta non rivela se l'utente esiste.
+const DUMMY_HASH = `${"0".repeat(32)}:${"0".repeat(128)}`;
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -83,14 +90,14 @@ export async function POST(req: NextRequest) {
       throw e;
     }
   } else {
-    const key = `${req.headers.get("x-forwarded-for") ?? "local"}|${email}`;
-    if (throttled(key)) return NextResponse.json({ error: "Troppi tentativi, riprova fra un minuto" }, { status: 429 });
+    const key = `login|${email}`;
+    if (await throttled(key)) return NextResponse.json({ error: "Troppi tentativi, riprova fra un minuto" }, { status: 429 });
     const user = await prisma.user.findUnique({ where: { email } });
-    if (!user || !(await verifyPassword(password, user.passwordHash))) {
-      fail(key);
+    if (!(await verifyPassword(password, user?.passwordHash ?? DUMMY_HASH)) || !user) {
+      await fail(key);
       return NextResponse.json({ error: "Email o password errate" }, { status: 401 });
     }
-    attempts.delete(key);
+    await clearAttempts(key);
     userId = user.id;
   }
 

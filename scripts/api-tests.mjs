@@ -789,6 +789,44 @@ test("Revisione: cestino ricorsivo, blocco ottimistico, SSRF", async (t) => {
     assert.ok(!left.includes(orphan), "file orfano: eliminato");
   });
 
+  await t.test("F22: batch MCP oltre il limite → 400", async () => {
+    const tok = (await call("/api/tokens", { method: "POST", jar: A.jar, body: { name: "batch" } })).data.token;
+    const big = await fetch(BASE + "/api/mcp", { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${tok}` }, body: JSON.stringify(Array.from({ length: 21 }, (_, i) => ({ jsonrpc: "2.0", id: i, method: "ping" }))) });
+    assert.equal(big.status, 400);
+    const ok = await fetch(BASE + "/api/mcp", { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${tok}` }, body: JSON.stringify(Array.from({ length: 3 }, (_, i) => ({ jsonrpc: "2.0", id: i, method: "ping" }))) });
+    assert.equal(ok.status, 200);
+  });
+
+  await t.test("F19: pagina pubblica con liste annidate, numerazione, solo righe WORKSPACE, noindex", async () => {
+    const txt = (t2) => [{ type: "text", text: t2, styles: {} }];
+    const content = [
+      { id: "n1", type: "numberedListItem", content: txt("primo"), children: [{ id: "n1a", type: "bulletListItem", content: txt("figlio annidato"), children: [] }] },
+      { id: "n2", type: "numberedListItem", content: txt("secondo"), children: [] },
+      { id: "t1", type: "toggleListItem", content: txt("titolo toggle"), children: [{ id: "t1a", type: "paragraph", content: txt("dentro il toggle"), children: [] }] },
+    ];
+    const d = (await call("/api/pages", { method: "POST", jar: A.jar, body: { workspace_id: ws.id, title: "Pubblico2", is_database: true, content, database_schema: [{ id: "c1", name: "T", type: "text" }] } })).data.id;
+    await mk("riga pubblica", d, { visibility: "WORKSPACE" });
+    await mk("riga ristretta", d, { visibility: "RESTRICTED" });
+    await mk("riga privata", d, { visibility: "PRIVATE" });
+    const on = await call(`/api/pages/${d}`, { method: "PATCH", jar: A.jar, body: { publicShare: true } });
+    const html = await (await fetch(`${BASE}/p/${on.data.publicToken}`)).text();
+    for (const w of ["figlio annidato", "dentro il toggle", "2. ", "riga pubblica"]) assert.ok(html.includes(w), `manca: ${w}`);
+    assert.ok(!html.includes("riga ristretta") && !html.includes("riga privata"), "righe non WORKSPACE nascoste");
+    assert.match(html, /<meta name="robots" content="noindex/);
+  });
+
+  await t.test("F15: il freno ai tentativi di accesso è nel database; email sconosciuta si comporta come password errata", async () => {
+    const email = `ignoto-${stamp}@example.com`;
+    const codes = [];
+    for (let i = 0; i < 7; i++) codes.push((await call("/api/auth", { method: "POST", body: { action: "login", email, password: "sbagliata123" } })).status);
+    assert.deepEqual(codes.slice(0, 5), [401, 401, 401, 401, 401]);
+    assert.equal(codes[5], 429);
+    const rows = (await db.query(`SELECT count FROM login_attempts WHERE key = $1`, [`login|${email}`])).rows;
+    assert.equal(rows.length, 1);
+    // il proprietario non è bloccato dai tentativi su un'altra email
+    assert.equal((await call("/api/auth", { method: "POST", body: { action: "login", ...OWNER } })).status, 200);
+  });
+
   await t.test("F21: header anti-iframe", async () => {
     const r = await fetch(BASE + "/login");
     assert.equal(r.headers.get("x-frame-options"), "DENY");
