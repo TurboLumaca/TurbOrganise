@@ -1,0 +1,507 @@
+/**
+ * Test automatici end-to-end delle API del Notion Clone.
+ * Coprono: sessione, workspace, pagine CRUD, optimistic locking (409),
+ * privacy a 3 livelli, permessi RESTRICTED, database + righe + proprietà,
+ * commenti con @menzione, versioni, cestino, ricerca, Hub e MCP (JSON-RPC).
+ *
+ * Esecuzione: npm test   (server attivo su BASE_URL, DATABASE_URL = database di TEST vuoto).
+ * Il primo accesso crea il proprietario; gli ospiti (per i test sui permessi) sono inseriti
+ * direttamente nel database con una sessione, perché l'app non registra altri utenti.
+ * Non lanciarlo sul database Neon di produzione.
+ */
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { createHash, randomBytes } from "node:crypto";
+import pg from "pg";
+
+const BASE = process.env.BASE_URL || "http://localhost:3000";
+const stamp = Date.now().toString(36);
+
+// ---------- helper ----------
+function jar() {
+  const cookies = new Map();
+  return {
+    header() {
+      return [...cookies.entries()].map(([k, v]) => `${k}=${v}`).join("; ") || undefined;
+    },
+    absorb(res) {
+      const set = res.headers.getSetCookie?.() || [];
+      for (const c of set) {
+        const [pair] = c.split(";");
+        const idx = pair.indexOf("=");
+        if (idx > 0) cookies.set(pair.slice(0, idx), pair.slice(idx + 1));
+      }
+    },
+  };
+}
+
+async function call(path, opts = {}) {
+  const headers = { "Content-Type": "application/json" };
+  if (opts.jar?.header()) headers.Cookie = opts.jar.header();
+  if (opts.bearer) headers.Authorization = `Bearer ${opts.bearer}`;
+  const res = await fetch(BASE + path, {
+    method: opts.method || "GET",
+    headers,
+    body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
+  });
+  opts.jar?.absorb(res);
+  const data = await res.json().catch(() => ({}));
+  return { status: res.status, data };
+}
+
+async function jsonrpc(bearer, method, params, id = 1) {
+  const { status, data } = await call("/api/mcp", {
+    method: "POST",
+    bearer,
+    body: { jsonrpc: "2.0", id, method, params },
+  });
+  return { status, data };
+}
+
+const OWNER = { email: `owner-${stamp}@example.com`, name: `Owner ${stamp}`, password: "password-di-prova" };
+let ownerSession = null;
+
+async function me(j) {
+  const { data } = await call("/api/auth", { jar: j });
+  return data.user;
+}
+
+/** Proprietario: setup al primo uso (DB vuoto), poi login con password. */
+async function ownerLogin() {
+  if (ownerSession) return ownerSession;
+  const j = jar();
+  let r = await call("/api/auth", { method: "POST", jar: j, body: { action: "setup", ...OWNER } });
+  if (r.status === 409) r = await call("/api/auth", { method: "POST", jar: j, body: { action: "login", ...OWNER } });
+  assert.equal(r.status, 200, `accesso proprietario: ${JSON.stringify(r.data)}`);
+  ownerSession = { jar: j, user: await me(j) };
+  return ownerSession;
+}
+
+const db = new pg.Pool({ connectionString: process.env.DATABASE_URL });
+/** Ospite per i test dei permessi: inserito nel DB con una sessione valida. */
+async function guestLogin(email, name) {
+  const id = "g" + randomBytes(10).toString("hex");
+  const token = randomBytes(32).toString("base64url");
+  await db.query(`INSERT INTO "User" (id, email, name) VALUES ($1, $2, $3)`, [id, email, name]);
+  await db.query(`INSERT INTO sessions (id, "tokenHash", "userId", "expiresAt") VALUES ($1, $2, $3, now() + interval '1 day')`, [
+    "s" + id, createHash("sha256").update(token).digest("hex"), id,
+  ]);
+  const j = jar();
+  j.absorb({ headers: { getSetCookie: () => [`nclone_session=${token}; Path=/`] } });
+  return { jar: j, user: { id, email, name } };
+}
+
+
+test.after(() => db.end());
+
+// ---------- suite ----------
+test("Accesso personale", async (t) => {
+  await t.test("GET /api/auth senza cookie → nessun utente (niente demo)", async () => {
+    const { status, data } = await call("/api/auth");
+    assert.equal(status, 200);
+    assert.equal(data.user, null);
+    assert.equal((await call("/api/pages?workspace_id=x")).status, 401);
+  });
+
+  await t.test("setup crea il proprietario + workspace personale vuoto, cookie httpOnly", async () => {
+    const j = jar();
+    const res = await fetch(BASE + "/api/auth", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "setup", ...OWNER }),
+    });
+    if (res.status === 200) {
+      const set = res.headers.getSetCookie().join(";").toLowerCase();
+      assert.ok(set.includes("httponly"), "cookie httpOnly");
+      j.absorb(res);
+      ownerSession = { jar: j, user: await me(j) };
+    } else {
+      assert.equal(res.status, 409, "setup già fatto");
+      await ownerLogin();
+    }
+    const list = await call("/api/workspaces", { jar: ownerSession.jar });
+    assert.equal(list.status, 200);
+    assert.equal(list.data.length >= 1, true);
+  });
+
+  await t.test("secondo setup rifiutato, password errata → 401, login corretto → 200", async () => {
+    const again = await call("/api/auth", { method: "POST", body: { action: "setup", name: "X", email: "x@example.com", password: "12345678" } });
+    assert.equal(again.status, 409);
+    const bad = await call("/api/auth", { method: "POST", body: { action: "login", email: OWNER.email, password: "sbagliata" } });
+    assert.equal(bad.status, 401);
+    const ok = await call("/api/auth", { method: "POST", body: { action: "login", ...OWNER } });
+    assert.equal(ok.status, 200);
+  });
+
+  await t.test("cookie inventato → non autenticato", async () => {
+    const j = jar();
+    j.absorb({ headers: { getSetCookie: () => ["nclone_session=inventato; Path=/"] } });
+    assert.equal((await me(j)), null);
+  });
+});
+
+test("Pagine: CRUD, locking e privacy", async (t) => {
+  const A = await ownerLogin();
+  const B = await guestLogin(`guest-${stamp}@example.com`, `Guest ${stamp}`);
+  const wsA = (await call("/api/workspaces", { jar: A.jar })).data[0];
+
+  let privatePage = "";
+  let sharedPage = "";
+
+  await t.test("crea pagina → PRIVATE di default", async () => {
+    const r = await call("/api/pages", { method: "POST", jar: A.jar, body: { workspace_id: wsA.id, title: `P privata ${stamp}`, content: [{ id: "b1", type: "paragraph", content: [{ type: "text", text: "segreto", styles: {} }] }] } });
+    assert.equal(r.status, 200);
+    privatePage = r.data.id;
+    assert.equal(r.data.visibility, "PRIVATE");
+    const g = await call(`/api/pages/${privatePage}`, { jar: A.jar });
+    assert.equal(g.status, 200);
+    assert.equal(g.data.visibility, "PRIVATE");
+  });
+
+  await t.test("privacy: l'altro utente NON vede la pagina privata (GET negato, lista/search senza)", async () => {
+    const g = await call(`/api/pages/${privatePage}`, { jar: B.jar });
+    assert.ok(g.status === 403 || g.status === 404, "GET negato a B");
+    const listB = await call(`/api/pages?workspace_id=${wsA.id}`, { jar: B.jar });
+    if (listB.status === 200) {
+      assert.ok(!listB.data.some((p) => p.id === privatePage), "lista di B esclude la pagina");
+    } else {
+      assert.ok(listB.status >= 400, "B non è membro: lista negata");
+    }
+    const s = await call(`/api/search?q=${encodeURIComponent(`privata ${stamp}`)}`, { jar: B.jar });
+    assert.ok(!JSON.stringify(s.data).includes(privatePage), "ricerca di B non la trova");
+  });
+
+  await t.test("search: il proprietario trova la pagina", async () => {
+    const s = await call(`/api/search?q=${encodeURIComponent(`privata ${stamp}`)}`, { jar: A.jar });
+    assert.ok(JSON.stringify(s.data).includes(privatePage), "ricerca del proprietario la trova");
+  });
+
+  await t.test("PATCH con expectedVersion errata → 409, con force → ok", async () => {
+    const wrong = await call(`/api/pages/${privatePage}`, { method: "PATCH", jar: A.jar, body: { content: [], expectedVersion: 999 } });
+    assert.equal(wrong.status, 409, "conflitto di versione");
+    const forced = await call(`/api/pages/${privatePage}`, { method: "PATCH", jar: A.jar, body: { content: [{ id: "b2", type: "paragraph", content: [{ type: "text", text: "forzato", styles: {} }] }], force: true } });
+    assert.equal(forced.status, 200);
+    assert.equal(forced.data.version, 2);
+  });
+
+  await t.test("RESTRICTED: invito B come EDITOR → B legge e modifica; poi revoca → negato", async () => {
+    const r = await call("/api/pages", { method: "POST", jar: A.jar, body: { workspace_id: wsA.id, title: `P condivisa ${stamp}`, visibility: "RESTRICTED" } });
+    sharedPage = r.data.id;
+    assert.equal(r.status, 200);
+    const inv = await call(`/api/pages/${sharedPage}/permissions`, { method: "POST", jar: A.jar, body: { email: `guest-${stamp}@example.com`, accessLevel: "EDITOR" } });
+    assert.equal(inv.status, 200);
+    const g = await call(`/api/pages/${sharedPage}`, { jar: B.jar });
+    assert.equal(g.status, 200, "B ora legge la pagina condivisa");
+    const w = await call(`/api/pages/${sharedPage}`, { method: "PATCH", jar: B.jar, body: { content: [], force: true } });
+    assert.equal(w.status, 200, "B (EDITOR) può modificare");
+    const rev = await call(`/api/pages/${sharedPage}/permissions?user_id=${B.user.id}`, { method: "DELETE", jar: A.jar });
+    assert.equal(rev.status, 200);
+    const g2 = await call(`/api/pages/${sharedPage}`, { jar: B.jar });
+    assert.ok(g2.status === 403 || g2.status === 404, "dopo la revoca B non legge più");
+  });
+});
+
+test("Database: schema, righe, proprietà", async (t) => {
+  const A = await ownerLogin();
+  const wsA = (await call("/api/workspaces", { jar: A.jar })).data[0];
+  let dbId = "";
+  let rowId = "";
+  const schema = [
+    { id: "c1", name: "Stato", type: "select", options: [{ label: "Da fare", color: "#ef4444" }, { label: "Fatto", color: "#10b981" }] },
+    { id: "c2", name: "Punti", type: "number" },
+  ];
+
+  await t.test("crea database con schema", async () => {
+    const r = await call("/api/pages", { method: "POST", jar: A.jar, body: { workspace_id: wsA.id, title: `DB ${stamp}`, is_database: true, database_schema: schema } });
+    assert.equal(r.status, 200);
+    dbId = r.data.id;
+    const g = await call(`/api/pages/${dbId}`, { jar: A.jar });
+    assert.ok(Array.isArray(g.data.databaseSchema) && g.data.databaseSchema.length === 2);
+    // regressione: la LISTA (/api/pages) deve restituire databaseSchema già parsato come array
+    const list = await call(`/api/pages?workspace_id=${wsA.id}`, { jar: A.jar });
+    const dbInList = list.data.find((p) => p.id === dbId);
+    assert.ok(Array.isArray(dbInList?.databaseSchema), "lista: databaseSchema è un array parsato");
+    assert.equal(dbInList.databaseSchema.length, 2, "lista: lo schema non viene perso o sostituito");
+  });
+
+  await t.test("crea riga → eredita WORKSPACE e parent=database", async () => {
+    const r = await call("/api/pages", { method: "POST", jar: A.jar, body: { workspace_id: wsA.id, parent_id: dbId, title: "Riga uno", properties: { Stato: "Da fare", Punti: 3 } } });
+    assert.equal(r.status, 200);
+    rowId = r.data.id;
+    assert.equal(r.data.visibility, "WORKSPACE");
+    const g = await call(`/api/pages/${rowId}`, { jar: A.jar });
+    assert.equal(g.data.parentId, dbId);
+    assert.equal(g.data.properties["Stato"], "Da fare");
+  });
+
+  await t.test("PATCH proprietà riga (drag kanban equivale a questo)", async () => {
+    const p = await call(`/api/pages/${rowId}`, { method: "PATCH", jar: A.jar, body: { properties: { Stato: "Fatto", Punti: 5 }, force: true } });
+    assert.equal(p.status, 200);
+    const g = await call(`/api/pages/${rowId}`, { jar: A.jar });
+    assert.equal(g.data.properties["Stato"], "Fatto");
+    assert.equal(g.data.properties["Punti"], 5);
+  });
+});
+
+test("Commenti con @menzione, versioni, cestino", async (t) => {
+  const A = await ownerLogin();
+  const wsA = (await call("/api/workspaces", { jar: A.jar })).data[0];
+  const page = (await call("/api/pages", { method: "POST", jar: A.jar, body: { workspace_id: wsA.id, title: `P commenti ${stamp}`, visibility: "WORKSPACE", content: [{ id: "b1", type: "paragraph", content: [{ type: "text", text: "v1", styles: {} }] }] } })).data.id;
+
+  await t.test("commento con @menzione genera notifica 🔔 (nome composto)", async () => {
+    // B viene aggiunto al workspace di A, poi A lo menziona nel commento
+    const B = await guestLogin(`cmtb-${stamp}@example.com`, `Reviewer ${stamp}`);
+    const inv = await call("/api/users", { method: "POST", jar: A.jar, body: { workspace_id: wsA.id, email: `cmtb-${stamp}@example.com` } });
+    assert.equal(inv.status, 200, "invito B nel workspace");
+    const c = await call(`/api/pages/${page}/comments`, { method: "POST", jar: A.jar, body: { body: `@Reviewer ${stamp} questo è un test di menzione` } });
+    assert.equal(c.status, 200);
+    const list = await call(`/api/pages/${page}/comments`, { jar: A.jar });
+    assert.ok(list.data.some((c) => c.body.startsWith("🔔")), "notifica menzione presente");
+  });
+
+  await t.test("modifica contenuto → snapshot versione; ripristino funziona", async () => {
+    await call(`/api/pages/${page}`, { method: "PATCH", jar: A.jar, body: { content: [{ id: "b2", type: "paragraph", content: [{ type: "text", text: "v2", styles: {} }] }], force: true } });
+    // gli snapshot sono raggruppati ogni ~10 minuti: invecchia l'ultimo per forzarne uno nuovo
+    await db.query(`UPDATE page_versions SET "createdAt" = now() - interval '11 minutes' WHERE "pageId" = $1`, [page]);
+    await call(`/api/pages/${page}`, { method: "PATCH", jar: A.jar, body: { content: [{ id: "b3", type: "paragraph", content: [{ type: "text", text: "v3", styles: {} }] }], force: true } });
+    const vs = await call(`/api/pages/${page}/versions`, { jar: A.jar });
+    assert.equal(vs.status, 200);
+    assert.ok(vs.data.length >= 2, "almeno due versioni salvate");
+    // le versioni sono in ordine desc: la seconda contiene lo snapshot con v2
+    const previous = vs.data[1];
+    const rs = await call(`/api/pages/${page}/versions`, { method: "POST", jar: A.jar, body: { versionId: previous.id } });
+    assert.equal(rs.status, 200);
+    const g = await call(`/api/pages/${page}`, { jar: A.jar });
+    const content = JSON.stringify(g.data.content);
+    assert.ok(content.includes("v2"), "contenuto ripristinato alla versione precedente");
+  });
+
+  await t.test("confronto versioni: righe aggiunte e rimosse", async () => {
+    const vs = await call(`/api/pages/${page}/versions`, { jar: A.jar });
+    const old = vs.data[vs.data.length - 1];
+    await call(`/api/pages/${page}`, { method: "PATCH", jar: A.jar, body: { content: [
+      { id: "d1", type: "heading", props: { level: 1 }, content: [{ type: "text", text: "Titolo nuovo", styles: {} }] },
+      { id: "d2", type: "paragraph", content: [{ type: "text", text: "v2", styles: {} }] },
+    ], force: true } });
+    const cmp = await call(`/api/pages/${page}/versions/compare?a=${old.id}&b=current`, { jar: A.jar });
+    assert.equal(cmp.status, 200);
+    assert.ok(cmp.data.added >= 1, "almeno una riga aggiunta");
+    assert.ok(cmp.data.ops.some((o) => o.op === "add" && o.text === "# Titolo nuovo"), "titolo aggiunto");
+    assert.equal((await call(`/api/pages/${page}/versions/compare?a=${old.id}&b=nope`, { jar: A.jar })).status, 404);
+    assert.equal((await call(`/api/pages/${page}/versions/compare?a=${old.id}&b=current`, {})).status, 401);
+  });
+
+  await t.test("thread di commenti: risposta, risoluzione, permessi", async () => {
+    const root = await call(`/api/pages/${page}/comments`, { method: "POST", jar: A.jar, body: { body: "radice", blockId: "d2", quote: "v2" } });
+    assert.equal(root.status, 200);
+    assert.equal(root.data.blockId, "d2");
+    const rep = await call(`/api/pages/${page}/comments`, { method: "POST", jar: A.jar, body: { body: "risposta", parentId: root.data.id, blockId: "x" } });
+    assert.equal(rep.data.parentId, root.data.id);
+    assert.equal(rep.data.blockId, null, "le risposte non hanno blocco proprio");
+    const rep2 = await call(`/api/pages/${page}/comments`, { method: "POST", jar: A.jar, body: { body: "annidata", parentId: rep.data.id } });
+    assert.equal(rep2.data.parentId, root.data.id, "le risposte si appiattiscono sul thread");
+    const res = await call(`/api/pages/${page}/comments`, { method: "PATCH", jar: A.jar, body: { commentId: root.data.id, resolved: true } });
+    assert.equal(res.data.resolved, true);
+    const bad = await call(`/api/pages/${page}/comments`, { method: "PATCH", jar: A.jar, body: { commentId: rep.data.id, resolved: true } });
+    assert.equal(bad.status, 400, "non si risolve una risposta");
+    const del = await call(`/api/pages/${page}/comments?commentId=${root.data.id}`, { method: "DELETE", jar: A.jar });
+    assert.equal(del.status, 200);
+    const left = await call(`/api/pages/${page}/comments`, { jar: A.jar });
+    assert.ok(!left.data.some((c) => c.id === rep.data.id || c.id === root.data.id), "thread eliminato con le risposte");
+  });
+
+  await t.test("blocchi sincronizzati: creazione, lettura, modifica, accesso", async () => {
+    const cr = await call(`/api/synced`, { method: "POST", jar: A.jar, body: { workspaceId: wsA.id, content: [{ type: "paragraph", content: "ciao" }] } });
+    assert.equal(cr.status, 200);
+    const up = await call(`/api/synced/${cr.data.id}`, { method: "PATCH", jar: A.jar, body: { content: [{ type: "paragraph", content: "mondo" }] } });
+    assert.equal(up.data.version, 2);
+    const g = await call(`/api/synced/${cr.data.id}`, { jar: A.jar });
+    assert.equal(g.data.content[0].content, "mondo");
+    assert.equal((await call(`/api/synced`, { method: "POST", jar: A.jar, body: { workspaceId: "nope" } })).status, 403);
+    assert.equal((await call(`/api/synced/${cr.data.id}`, {})).status, 401);
+  });
+
+  await t.test("anteprima link: solo utenti autenticati e niente rete interna", async () => {
+    assert.equal((await call(`/api/link-preview?url=https://example.com`, {})).status, 401);
+    const loc = await call(`/api/link-preview?url=${encodeURIComponent("http://127.0.0.1:8080/")}`, { jar: A.jar });
+    assert.ok(loc.status >= 400, "localhost rifiutato");
+    const bad = await call(`/api/link-preview?url=${encodeURIComponent("file:///etc/passwd")}`, { jar: A.jar });
+    assert.ok(bad.status >= 400, "schema non http rifiutato");
+  });
+
+  await t.test("cestino: soft delete → visible in /api/trash → restore → purge", async () => {
+    const del = await call(`/api/pages/${page}`, { method: "DELETE", jar: A.jar });
+    assert.equal(del.status, 200);
+    const trash = await call(`/api/trash?workspace_id=${wsA.id}`, { jar: A.jar });
+    assert.ok(trash.data.some((i) => i.id === page), "pagina nel cestino");
+    const list = await call(`/api/pages?workspace_id=${wsA.id}`, { jar: A.jar });
+    assert.ok(!list.data.some((p) => p.id === page), "fuori dalla lista pagine");
+    const res = await call("/api/trash", { method: "POST", jar: A.jar, body: { id: page } });
+    assert.equal(res.status, 200);
+    const list2 = await call(`/api/pages?workspace_id=${wsA.id}`, { jar: A.jar });
+    assert.ok(list2.data.some((p) => p.id === page), "pagina ripristinata");
+    await call(`/api/pages/${page}`, { method: "DELETE", jar: A.jar });
+    const purge = await call(`/api/trash?id=${page}`, { method: "DELETE", jar: A.jar });
+    assert.equal(purge.status, 200);
+  });
+});
+
+test("Hub e utenti", async (t) => {
+  const A = await ownerLogin();
+  const wsA = (await call("/api/workspaces", { jar: A.jar })).data[0];
+  const db = (await call("/api/pages", { method: "POST", jar: A.jar, body: { workspace_id: wsA.id, title: `HubDB ${stamp}`, is_database: true, database_schema: [{ id: "c1", name: "Assegnatario", type: "user" }] } })).data.id;
+  const row = await call("/api/pages", { method: "POST", jar: A.jar, body: { workspace_id: wsA.id, parent_id: db, title: "task per me", properties: { Assegnatario: `Hubber ${stamp}` } } });
+  await call(`/api/pages/${row.data.id}`, { method: "PATCH", jar: A.jar, body: { assigneeId: A.user.id, force: true } });
+  await t.test("GET /api/hub include le righe assegnate", async () => {
+    const h = await call("/api/hub", { jar: A.jar });
+    assert.equal(h.status, 200);
+    assert.ok(h.data.assigned.some((i) => i.title === "task per me"), "task assegnata nell'Hub");
+  });
+  await t.test("GET /api/users elenca i membri del workspace", async () => {
+    const u = await call(`/api/users?workspace_id=${wsA.id}`, { jar: A.jar });
+    assert.equal(u.status, 200);
+    assert.ok(u.data.length >= 1);
+  });
+});
+
+test("MCP Server (JSON-RPC)", async (t) => {
+  const A = await ownerLogin();
+  const wsA = (await call("/api/workspaces", { jar: A.jar })).data[0];
+  const tok = await call("/api/tokens", { method: "POST", jar: A.jar, body: { name: "test" } });
+  const bearer = tok.data.token;
+  let pageId = "";
+
+  await t.test("401 senza Bearer", async () => {
+    const { status } = await jsonrpc("invalid", "tools/list");
+    assert.equal(status, 401);
+  });
+
+  await t.test("initialize + tools/list → 8 tools", async () => {
+    const init = await jsonrpc(bearer, "initialize", { protocolVersion: "2025-03-26", capabilities: {}, clientInfo: { name: "test", version: "0" } });
+    assert.equal(init.status, 200);
+    assert.equal(init.data.result.protocolVersion, "2025-03-26");
+    const tools = await jsonrpc(bearer, "tools/list");
+    assert.equal(tools.data.result.tools.length, 8);
+  });
+
+  await t.test("create_page con markdown + children ricorsivi", async () => {
+    const r = await jsonrpc(bearer, "tools/call", {
+      name: "create_page",
+      arguments: {
+        workspace_id: wsA.id,
+        title: `MCP pagina ${stamp}`,
+        markdown_content: "# Titolo\n- punto uno\n- [x] fatto",
+        children: [{ title: "Figlia MCP", markdown_content: "contenuto figlia" }],
+      },
+    });
+    assert.equal(r.status, 200);
+    const text = r.data.result.content[0].text;
+    pageId = JSON.parse(text).id;
+    assert.ok(pageId, "pagina creata via MCP");
+    const g = await call(`/api/pages/${pageId}`, { jar: A.jar });
+    assert.ok(JSON.stringify(g.data.content).includes("Titolo"), "markdown convertito in blocchi");
+    const list = await call(`/api/pages?workspace_id=${wsA.id}`, { jar: A.jar });
+    assert.ok(list.data.some((p) => p.title === "Figlia MCP"), "figlia creata");
+  });
+
+  await t.test("search_pages / get_page / update_page / list_workspaces", async () => {
+    const s = await jsonrpc(bearer, "tools/call", { name: "search_pages", arguments: { workspace_id: wsA.id, query: `MCP pagina ${stamp}` } });
+    assert.ok(JSON.stringify(s.data.result).includes(pageId), "search trova la pagina");
+    const gp = await jsonrpc(bearer, "tools/call", { name: "get_page", arguments: { page_id: pageId } });
+    assert.ok(JSON.stringify(gp.data.result).includes("# Titolo"), "get_page restituisce markdown");
+    const v = await call(`/api/pages/${pageId}`, { jar: A.jar });
+    const up = await jsonrpc(bearer, "tools/call", { name: "update_page", arguments: { page_id: pageId, markdown_content: "# Aggiornata", expected_version: v.data.version } });
+    assert.ok(!up.data.result.isError, "update riuscito");
+    const conflict = await jsonrpc(bearer, "tools/call", { name: "update_page", arguments: { page_id: pageId, markdown_content: "# x", expected_version: 1 } });
+    assert.ok(JSON.stringify(conflict.data.result).includes("Conflitto") || conflict.data.result.isError === true, "409/errore su versione non attuale");
+    const lw = await jsonrpc(bearer, "tools/call", { name: "list_workspaces", arguments: {} });
+    assert.ok(JSON.stringify(lw.data.result).includes(wsA.id), "list_workspaces ok");
+  });
+
+  await t.test("create_database via MCP", async () => {
+    const r = await jsonrpc(bearer, "tools/call", {
+      name: "create_database",
+      arguments: {
+        workspace_id: wsA.id,
+        title: `MCP DB ${stamp}`,
+        schema: [{ name: "Stato", type: "select", options: ["Da fare", "Fatto"] }],
+      },
+    });
+    assert.equal(r.status, 200);
+    assert.ok(JSON.stringify(r.data.result).includes("id"), "database creato");
+  });
+
+  await t.test("token nell'URL, notifiche 202, righe di database, append_content", async () => {
+    const r = await fetch(`${BASE}/api/mcp?token=${bearer}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "ping" }) });
+    assert.equal(r.status, 200, "token in query accettato");
+    const n = await fetch(`${BASE}/api/mcp`, { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${bearer}` }, body: JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" }) });
+    assert.equal(n.status, 202);
+    const bad = await fetch(`${BASE}/api/mcp?token=ncl_sbagliato`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+    assert.equal(bad.status, 401);
+    const call2 = async (name, args) => (await jsonrpc(bearer, "tools/call", { name, arguments: args })).data.result;
+    const db = JSON.parse((await call2("create_database", { title: `Tasks ${stamp}`, schema: [{ name: "Stato", type: "select", options: ["Da fare", "Fatto"] }, { name: "Punti", type: "number" }] })).content[0].text);
+    const row = JSON.parse((await call2("create_page", { parent_id: db.id, title: "Riga uno", properties: { Stato: "Da fare", Punti: 3 } })).content[0].text);
+    const wrong = await call2("create_page", { parent_id: db.id, title: "x", properties: { Stato: "Boh" } });
+    assert.equal(wrong.isError, true, "opzione select non valida rifiutata");
+    await call2("update_page", { page_id: row.id, properties: { Stato: "Fatto" } });
+    const g = JSON.parse((await call2("get_page", { page_id: db.id })).content[0].text);
+    assert.equal(g.rows[0].properties.Stato, "Fatto");
+    assert.equal(g.rows[0].properties.Punti, 3, "proprietà unite, non sostituite");
+    const ld = JSON.parse((await call2("list_databases", {})).content[0].text);
+    assert.ok(ld.some((d) => d.id === db.id));
+    await call2("append_content", { page_id: pageId, markdown_content: "Coda aggiunta" });
+    const gp = JSON.parse((await call2("get_page", { page_id: pageId })).content[0].text);
+    assert.ok(gp.markdown.includes("# Aggiornata") && gp.markdown.includes("Coda aggiunta"));
+    const s = JSON.parse((await call2("search_pages", { query: "Coda aggiunta" })).content[0].text);
+    assert.ok(s.some((p) => p.id === pageId), "ricerca nel contenuto");
+  });
+
+  await t.test("privacy via MCP: pagina privata di A è invisibile... per B, visibile per A", async () => {
+    const B = await guestLogin(`mcpb-${stamp}@example.com`, `McpB ${stamp}`);
+    const tokB = await call("/api/tokens", { method: "POST", jar: B.jar, body: { name: "b" } });
+    const rB = await jsonrpc(tokB.data.token, "tools/call", { name: "get_page", arguments: { page_id: pageId } });
+    assert.ok(
+      rB.data.result.isError === true && JSON.stringify(rB.data.result).toLowerCase().includes("accesso negato"),
+      "B non accede alla pagina privata di A"
+    );
+    const rA = await jsonrpc(bearer, "tools/call", { name: "get_page", arguments: { page_id: pageId } });
+    assert.ok(!rA.data.result.isError, "A accede alla propria pagina");
+  });
+});
+
+test("Workspace vuoto, pagina vuota e link pubblico", async (t) => {
+  const A = await ownerLogin();
+  const ws = (await call("/api/workspaces", { jar: A.jar })).data[0];
+  let id = "";
+  await t.test("nuova pagina senza contenuto → contenuto vuoto (niente template)", async () => {
+    const r = await call("/api/pages", { method: "POST", jar: A.jar, body: { workspace_id: ws.id } });
+    assert.equal(r.status, 200);
+    id = r.data.id;
+    const g = await call(`/api/pages/${id}`, { jar: A.jar });
+    assert.deepEqual(g.data.content, []);
+    assert.equal(g.data.title, "Senza titolo");
+  });
+  await t.test("link pubblico: attiva → /p/<token> 200; disattiva → 404", async () => {
+    await call(`/api/pages/${id}`, { method: "PATCH", jar: A.jar, body: { title: "Pubblica", force: true } });
+    const on = await call(`/api/pages/${id}`, { method: "PATCH", jar: A.jar, body: { publicShare: true, force: true } });
+    assert.match(on.data.publicToken, /^[a-f0-9]{32}$/);
+    const page = await fetch(`${BASE}/p/${on.data.publicToken}`);
+    assert.equal(page.status, 200);
+    assert.ok((await page.text()).includes("Pubblica"));
+    const off = await call(`/api/pages/${id}`, { method: "PATCH", jar: A.jar, body: { publicShare: false, force: true } });
+    assert.equal(off.data.publicToken, null);
+    assert.equal((await fetch(`${BASE}/p/${on.data.publicToken}`)).status, 404);
+  });
+});
+
+test("Front-end", async (t) => {
+  await t.test("GET / senza sessione → /login; con sessione → workspace", async () => {
+    const anon = await fetch(BASE + "/", { redirect: "manual" });
+    assert.equal(anon.status, 307);
+    assert.ok(anon.headers.get("location").endsWith("/login"));
+    const A = await ownerLogin();
+    const res = await fetch(BASE + "/", { headers: { Cookie: A.jar.header() } });
+    assert.equal(res.status, 200);
+    assert.ok(res.url.includes("/w/"));
+  });
+});

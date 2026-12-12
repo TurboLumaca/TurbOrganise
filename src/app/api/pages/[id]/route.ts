@@ -1,0 +1,162 @@
+import { NextRequest, NextResponse } from "next/server";
+import { randomBytes } from "node:crypto";
+import { prisma } from "@/lib/db";
+import { getCurrentUser } from "@/lib/auth";
+import { canReadPage, canWritePage } from "@/lib/perm";
+
+type Ctx = { params: Promise<{ id: string }> };
+
+/** GET: pagina completa (contenuto, proprietà, schema DB se database) */
+export async function GET(_req: NextRequest, ctx: Ctx) {
+  const user = await getCurrentUser();
+  if (!user) return NextResponse.json({ error: "Non autenticato" }, { status: 401 });
+  const { id } = await ctx.params;
+  const page = await prisma.page.findUnique({
+    where: { id },
+    include: {
+      permissions: { include: { user: { select: { id: true, name: true, email: true } } } },
+      children: { where: { isArchived: false }, select: { id: true, title: true, icon: true, isDatabase: true }, orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }] },
+      creator: { select: { id: true, name: true } },
+      assignee: { select: { id: true, name: true } },
+    },
+  });
+  if (!page) return NextResponse.json({ error: "Pagina non trovata" }, { status: 404 });
+  if (!(await canReadPage(id, user))) return NextResponse.json({ error: "Accesso negato" }, { status: 403 });
+  const canWrite = await canWritePage(id, user);
+  const publicToken = canWrite ? await readPublicToken(id) : null;
+  return NextResponse.json({
+    id: page.id,
+    workspaceId: page.workspaceId,
+    parentId: page.parentId,
+    title: page.title,
+    icon: page.icon,
+    isDatabase: page.isDatabase,
+    databaseSchema: page.databaseSchema ? JSON.parse(page.databaseSchema) : null,
+    properties: page.properties ? JSON.parse(page.properties) : null,
+    content: page.content ? JSON.parse(page.content) : [],
+    visibility: page.visibility,
+    version: page.version,
+    updatedAt: page.updatedAt,
+    createdAt: page.createdAt,
+    coverUrl: page.coverUrl,
+    databaseViews: page.databaseViews ? JSON.parse(page.databaseViews) : null,
+    creator: page.creator,
+    assignee: page.assignee,
+    subpages: page.children,
+    permissions: page.permissions.map((p) => ({ userId: p.userId, name: p.user.name, email: p.user.email, accessLevel: p.accessLevel })),
+    canWrite,
+    publicToken,
+  });
+}
+
+/** PATCH: aggiornamento con optimistic locking (version) — specifiche §3.2 */
+export async function PATCH(req: NextRequest, ctx: Ctx) {
+  const user = await getCurrentUser();
+  if (!user) return NextResponse.json({ error: "Non autenticato" }, { status: 401 });
+  const { id } = await ctx.params;
+  const page = await prisma.page.findUnique({ where: { id } });
+  if (!page) return NextResponse.json({ error: "Pagina non trovata" }, { status: 404 });
+  if (!(await canWritePage(id, user))) return NextResponse.json({ error: "Accesso negato" }, { status: 403 });
+
+  const body = await req.json();
+  const { title, icon, content, properties, databaseSchema, databaseViews, coverUrl, visibility, assigneeId, parentId, expectedVersion, force, publicShare } = body;
+
+  if (parentId) {
+    if (parentId === id) return NextResponse.json({ error: "Non puoi spostare una pagina dentro se stessa" }, { status: 400 });
+    let cursor: string | null = parentId;
+    const seen = new Set<string>();
+    while (cursor) {
+      if (cursor === id) return NextResponse.json({ error: "Non puoi spostare una pagina dentro una sua sottopagina" }, { status: 400 });
+      if (seen.has(cursor)) break;
+      seen.add(cursor);
+      const parent: { parentId: string | null; workspaceId: string; isArchived: boolean } | null = await prisma.page.findUnique({
+        where: { id: cursor },
+        select: { parentId: true, workspaceId: true, isArchived: true },
+      });
+      if (!parent || parent.workspaceId !== page.workspaceId || parent.isArchived) {
+        return NextResponse.json({ error: "Destinazione non valida" }, { status: 400 });
+      }
+      cursor = parent.parentId;
+    }
+  }
+
+  if (expectedVersion !== undefined && !force && expectedVersion !== page.version) {
+    return NextResponse.json(
+      { error: "Conflitto di versione", currentVersion: page.version },
+      { status: 409 }
+    );
+  }
+
+  const data: Record<string, unknown> = { version: { increment: 1 } };
+  if (title !== undefined) data.title = title;
+  if (icon !== undefined) data.icon = icon;
+  if (content !== undefined) data.content = JSON.stringify(content);
+  if (properties !== undefined) data.properties = JSON.stringify(properties);
+  if (databaseSchema !== undefined) data.databaseSchema = JSON.stringify(databaseSchema);
+  if (databaseViews !== undefined) data.databaseViews = databaseViews === null ? null : JSON.stringify(databaseViews);
+  if (coverUrl !== undefined) data.coverUrl = typeof coverUrl === "string" && coverUrl ? coverUrl.slice(0, 2000) : null;
+  if (visibility !== undefined && ["PRIVATE", "RESTRICTED", "WORKSPACE"].includes(visibility)) data.visibility = visibility;
+  if (parentId !== undefined) data.parentId = parentId || null;
+  if (assigneeId !== undefined) data.assigneeId = assigneeId || null;
+
+  const updated = await prisma.page.update({ where: { id }, data: data as never });
+
+  // Snapshot cronologia versioni quando cambia il contenuto in modo sostanziale (§3.4)
+  if (content !== undefined) {
+    const count = await prisma.pageVersion.count({ where: { pageId: id } });
+    const last = await prisma.pageVersion.findFirst({ where: { pageId: id }, orderBy: { createdAt: "desc" } });
+    const newSnap = JSON.stringify(content);
+    const age = last ? Date.now() - new Date(last.createdAt).getTime() : Infinity;
+    if (!last || last.contentSnapshot !== newSnap) {
+      if (!last || age > 10 * 60 * 1000) {
+        await prisma.pageVersion.create({
+          data: {
+            pageId: id,
+            contentSnapshot: newSnap,
+            propertiesSnapshot: updated.properties,
+            versionNumber: count + 1,
+            savedBy: user.id,
+          },
+        });
+      } else {
+        await prisma.pageVersion.update({
+          where: { id: last.id },
+          data: { contentSnapshot: newSnap, propertiesSnapshot: updated.properties },
+        });
+      }
+    }
+  }
+
+  if (body.publicShare === true) {
+    const token = randomBytes(16).toString("hex");
+    await prisma.page.update({ where: { id }, data: { publicToken: token } });
+  } else if (body.publicShare === false) {
+    await prisma.page.update({ where: { id }, data: { publicToken: null } });
+  }
+
+  return NextResponse.json({
+    id: updated.id,
+    version: updated.version,
+    updatedAt: updated.updatedAt,
+    publicToken: await readPublicToken(id),
+  });
+}
+
+async function readPublicToken(id: string): Promise<string | null> {
+  const row = await prisma.page.findUnique({ where: { id }, select: { publicToken: true } });
+  return row?.publicToken ?? null;
+}
+
+/** DELETE: soft-delete -> Cestino (§3.4) */
+export async function DELETE(_req: NextRequest, ctx: Ctx) {
+  const user = await getCurrentUser();
+  if (!user) return NextResponse.json({ error: "Non autenticato" }, { status: 401 });
+  const { id } = await ctx.params;
+  const page = await prisma.page.findUnique({ where: { id } });
+  if (!page) return NextResponse.json({ error: "Pagina non trovata" }, { status: 404 });
+  if (!(await canWritePage(id, user))) return NextResponse.json({ error: "Accesso negato" }, { status: 403 });
+  await prisma.page.update({ where: { id }, data: { isArchived: true, archivedAt: new Date() } });
+  // Archivia ricorsivamente i figli
+  await prisma.page.updateMany({ where: { parentId: id }, data: { isArchived: true, archivedAt: new Date() } });
+  return NextResponse.json({ ok: true });
+}

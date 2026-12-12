@@ -1,0 +1,205 @@
+generator client {
+  provider   = "prisma-client"
+  output     = "../src/generated/prisma"
+  // Nessun query engine binario: il client parla con Postgres tramite il driver adapter `pg`.
+  engineType = "client"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ---------- Utenti ----------
+model User {
+  id        String   @id @default(cuid())
+  email     String   @unique
+  name      String
+  avatarUrl String?
+  passwordHash String? // scrypt: "salt:hash" (accesso personale)
+  createdAt DateTime @default(now())
+
+  sessions        Session[]
+  files           FileBlob[]
+
+  ownedWorkspaces Workspace[]        @relation("WorkspaceOwner")
+  memberships     WorkspaceMember[]
+  createdPages    Page[]             @relation("PageCreator")
+  pagePermissions PagePermission[]
+  comments        Comment[]
+  versions        PageVersion[]
+  apiTokens       ApiToken[]
+  assignedTasks   Page[]             @relation("TaskAssignee")
+}
+
+// ---------- Workspace ----------
+model Workspace {
+  id        String   @id @default(cuid())
+  name      String
+  slug      String   @unique
+  ownerId   String
+  createdAt DateTime @default(now())
+
+  owner   User              @relation("WorkspaceOwner", fields: [ownerId], references: [id])
+  members WorkspaceMember[]
+  pages   Page[]
+
+  @@map("workspaces")
+}
+
+model WorkspaceMember {
+  workspaceId String
+  userId      String
+  role        String // 'OWNER' | 'ADMIN' | 'MEMBER'
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([workspaceId, userId])
+  @@map("workspace_members")
+}
+
+// ---------- Pagine (documenti, database e righe di database) ----------
+model Page {
+  id             String    @id @default(cuid())
+  workspaceId    String
+  parentId       String?
+  createdBy      String
+  title          String    @default("Senza titolo")
+  icon           String?
+  isDatabase     Boolean   @default(false)
+  databaseSchema String? // JSON: definizione colonne/proprietà se is_database = true
+  databaseViews  String? // JSON: viste con nome del database [{id,name,type,...}]
+  properties     String? // JSON: valori proprietà se il parent è un database
+  content        String? // JSON: array di blocchi dell'editor
+  visibility     String    @default("WORKSPACE") // 'PRIVATE' | 'RESTRICTED' | 'WORKSPACE'
+  version        Int       @default(1) // optimistic locking
+  isArchived     Boolean   @default(false) // Cestino (soft-delete)
+  archivedAt     DateTime?
+  publicToken    String?   @unique // link pubblico in sola lettura
+  coverUrl       String? // copertina della pagina (URL immagine o gradiente "grad:...")
+  sortOrder      Float     @default(0) // ordine tra fratelli (barra laterale, righe di database)
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  files       FileBlob[]
+  workspace   Workspace        @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  creator     User             @relation("PageCreator", fields: [createdBy], references: [id])
+  assignee    User?            @relation("TaskAssignee", fields: [assigneeId], references: [id])
+  assigneeId  String?
+  parent      Page?            @relation("PageTree", fields: [parentId], references: [id], onDelete: Cascade)
+  children    Page[]           @relation("PageTree")
+  permissions PagePermission[]
+  versions    PageVersion[]
+  comments    Comment[]
+
+  @@index([workspaceId, parentId])
+  @@map("pages")
+}
+
+// ---------- Permessi granulari (visibilità 'RESTRICTED') ----------
+model PagePermission {
+  pageId      String
+  userId      String
+  accessLevel String // 'EDITOR' | 'VIEWER'
+
+  page Page @relation(fields: [pageId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([pageId, userId])
+  @@map("page_permissions")
+}
+
+// ---------- Cronologia versioni (snapshot) ----------
+model PageVersion {
+  id                 String   @id @default(cuid())
+  pageId             String
+  contentSnapshot    String // JSON
+  propertiesSnapshot String? // JSON
+  versionNumber      Int
+  savedBy            String
+  createdAt          DateTime @default(now())
+
+  page Page @relation(fields: [pageId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [savedBy], references: [id])
+
+  @@map("page_versions")
+}
+
+// ---------- Commenti ----------
+model Comment {
+  id        String   @id @default(cuid())
+  pageId    String
+  userId    String
+  body      String
+  blockId   String? // commento su un blocco
+  quote     String? // testo selezionato commentato
+  parentId  String? // risposta in un thread
+  resolved  Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  page Page @relation(fields: [pageId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id])
+
+  @@map("comments")
+}
+
+// ---------- Token per MCP Server remoto ----------
+model ApiToken {
+  id         String    @id @default(cuid())
+  userId     String
+  name       String
+  tokenHash  String    @unique
+  lastUsedAt DateTime?
+  createdAt  DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("api_tokens")
+}
+
+// ---------- Sessioni di accesso (cookie httpOnly con token casuale) ----------
+model Session {
+  id        String   @id @default(cuid())
+  tokenHash String   @unique
+  userId    String
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("sessions")
+}
+
+// ---------- File caricati (proprietà File, copertine) ----------
+model FileBlob {
+  id        String   @id @default(cuid())
+  pageId    String
+  name      String
+  mime      String
+  size      Int
+  data      Bytes
+  createdBy String
+  createdAt DateTime @default(now())
+
+  page Page @relation(fields: [pageId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [createdBy], references: [id])
+
+  @@index([pageId])
+  @@map("files")
+}
+
+// ---------- Blocchi sincronizzati (stesso contenuto in più pagine) ----------
+model SyncedBlock {
+  id          String   @id @default(cuid())
+  workspaceId String
+  content     String // JSON: blocchi dell'editor
+  version     Int      @default(1)
+  createdBy   String
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([workspaceId])
+  @@map("synced_blocks")
+}
