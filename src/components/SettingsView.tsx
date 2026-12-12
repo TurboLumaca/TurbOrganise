@@ -18,7 +18,10 @@ export default function SettingsView({ workspace, onRefreshWorkspaces }: { works
   const [tokenName, setTokenName] = useState("");
   const [origin, setOrigin] = useState("");
   const [newWsOpen, setNewWsOpen] = useState(false);
-  useEffect(() => { setOrigin(window.location.origin); }, []);
+  useEffect(() => {
+    const o = window.location.origin;
+    setOrigin(/localhost|127\.0\.0\.1/.test(o) ? "https://turborganisepp.vercel.app" : o);
+  }, []);
 
   const loadTokens = useCallback(async () => {
     setTokens(await api<TokenT[]>("/api/tokens"));
@@ -101,6 +104,7 @@ export default function SettingsView({ workspace, onRefreshWorkspaces }: { works
         )}
 
         <div className="neu-inset space-y-2 p-3 text-xs text-app-text2">
+          <p className="font-semibold">Come collegarlo: 1) genera un token qui sopra e copialo; 2) incollalo nell&apos;URL o nel comando qui sotto.</p>
           <p className="font-semibold">Claude.ai (Impostazioni → Connettori → Aggiungi connettore personalizzato)</p>
           <p className="break-all font-mono">
             {origin || ""}/api/mcp?token={newToken ? newToken.token : "<token>"}
