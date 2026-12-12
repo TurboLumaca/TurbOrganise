@@ -1,0 +1,133 @@
+"use client";
+
+import { useEffect, useMemo, useState } from "react";
+import { FilePlus2, FileText, ListChecks, Star, Table2 } from "lucide-react";
+import { PageNode, UserInfo, WorkspaceInfo } from "./types";
+
+function greeting(): string {
+  const h = new Date().getHours();
+  if (h >= 5 && h < 13) return "Buongiorno";
+  if (h >= 13 && h < 18) return "Buon pomeriggio";
+  return "Buonasera";
+}
+
+function relTime(iso: string): string {
+  const diff = Date.now() - new Date(iso).getTime();
+  const min = Math.floor(diff / 60000);
+  if (min < 1) return "adesso";
+  if (min < 60) return `${min} min fa`;
+  const h = Math.floor(min / 60);
+  if (h < 24) return h === 1 ? "1 ora fa" : `${h} ore fa`;
+  const d = Math.floor(h / 24);
+  if (d < 7) return d === 1 ? "ieri" : `${d} giorni fa`;
+  return new Date(iso).toLocaleDateString("it-IT");
+}
+
+/** Homepage del workspace: saluto, azioni rapide, preferiti, database e pagine recenti. */
+export default function HomeView({
+  user,
+  workspace,
+  pages,
+  onNavigate,
+  onCreatePage,
+}: {
+  user: UserInfo | null;
+  workspace?: WorkspaceInfo;
+  pages: PageNode[];
+  onNavigate: (query: string) => void;
+  onCreatePage: (parentId: string | null, isDatabase?: boolean) => void;
+}) {
+  const [favs, setFavs] = useState<string[]>([]);
+  // Il saluto dipende dall'ora locale: si calcola solo dopo il montaggio per non rompere l'idratazione.
+  const [hello, setHello] = useState("Ciao");
+  useEffect(() => {
+    /* eslint-disable react-hooks/set-state-in-effect */
+    setHello(greeting());
+    try { setFavs(JSON.parse(localStorage.getItem("nclone-favs") || "[]")); } catch { setFavs([]); }
+    /* eslint-enable react-hooks/set-state-in-effect */
+  }, []);
+
+  const recent = useMemo(
+    () => [...pages].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, 8),
+    [pages]
+  );
+  const favorites = useMemo(() => pages.filter((p) => favs.includes(p.id)), [pages, favs]);
+  const databases = useMemo(
+    () => pages.filter((p) => p.isDatabase).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, 6),
+    [pages]
+  );
+
+  const open = (e: React.MouseEvent, id: string) => {
+    e.preventDefault();
+    onNavigate(`?p=${id}`);
+  };
+
+  const Row = ({ n }: { n: PageNode }) => (
+    <a
+      href={`/w/${workspace?.slug ?? ""}?p=${n.id}`}
+      onClick={(e) => open(e, n.id)}
+      className="neu-raised flex items-center gap-3 px-4 py-3 text-left hover:text-app-accent"
+    >
+      <span className="text-[13px] leading-none">
+        {n.icon || (n.isDatabase ? <Table2 className="size-4" aria-hidden /> : <FileText className="size-4" aria-hidden />)}
+      </span>
+      <span className="min-w-0 flex-1 truncate text-sm font-medium">{n.title || "Senza titolo"}</span>
+      <span className="text-[11px] text-app-text3">{relTime(n.updatedAt)}</span>
+    </a>
+  );
+
+  const firstName = user?.name?.split(" ")[0];
+
+  return (
+    <div className="mx-auto max-w-4xl px-6 py-8 md:px-16" data-testid="home-view">
+      <h1 className="text-2xl font-bold">
+        {hello}
+        {firstName ? `, ${firstName}` : ""}
+      </h1>
+      <p className="mt-1 mb-6 text-sm text-app-text2">
+        Riparti da dove eri rimasto o crea qualcosa di nuovo.
+      </p>
+
+      <div className="mb-10 flex flex-wrap gap-2">
+        <button type="button" onClick={() => onCreatePage(null)} className="neu-btn jv-btn-primary flex items-center gap-1.5 px-4 py-2 text-sm">
+          <FilePlus2 className="size-4" aria-hidden /> Nuova pagina
+        </button>
+        <button type="button" onClick={() => onCreatePage(null, true)} className="neu-btn flex items-center gap-1.5 px-4 py-2 text-sm text-app-text2">
+          <Table2 className="size-4" aria-hidden /> Nuovo database
+        </button>
+        <a
+          href={`/w/${workspace?.slug ?? ""}?view=hub`}
+          onClick={(e) => { e.preventDefault(); onNavigate("?view=hub"); }}
+          className="neu-btn flex items-center gap-1.5 px-4 py-2 text-sm text-app-text2"
+        >
+          <ListChecks className="size-4" aria-hidden /> Le mie Task
+        </a>
+      </div>
+
+      {favorites.length > 0 && (
+        <section className="mb-10" aria-label="Preferiti">
+          <h2 className="jv-label mb-3 flex items-center gap-1.5 text-xs text-app-text3"><Star className="size-3" aria-hidden /> Preferiti</h2>
+          <div className="space-y-2">{favorites.map((n) => <Row key={n.id} n={n} />)}</div>
+        </section>
+      )}
+
+      {databases.length > 0 && (
+        <section className="mb-10" aria-label="Database">
+          <h2 className="jv-label mb-3 text-xs text-app-text3">Database</h2>
+          <div className="space-y-2">{databases.map((n) => <Row key={n.id} n={n} />)}</div>
+        </section>
+      )}
+
+      <section aria-label="Pagine recenti">
+        <h2 className="jv-label mb-3 text-xs text-app-text3">Modificate di recente</h2>
+        {recent.length > 0 ? (
+          <div className="space-y-2">{recent.map((n) => <Row key={n.id} n={n} />)}</div>
+        ) : (
+          <div className="neu-inset p-6 text-sm leading-relaxed text-app-text2">
+            Nessuna pagina in questo workspace. Crea la prima con «Nuova pagina».
+          </div>
+        )}
+      </section>
+    </div>
+  );
+}

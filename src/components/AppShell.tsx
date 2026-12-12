@@ -8,6 +8,7 @@ import { TooltipProvider } from "./ui/tooltip";
 import Sidebar, { SidebarMobile } from "./Sidebar";
 import PageView from "./PageView";
 import HubView from "./HubView";
+import HomeView from "./HomeView";
 import TrashView from "./TrashView";
 import SettingsView from "./SettingsView";
 import CommandPalette from "./CommandPalette";
@@ -320,22 +321,7 @@ export default function AppShell({
               )}
               {pageId && <PageView key={pageId} pageId={pageId} onChanged={loadPages} onNavigate={navigate} />}
               {!pageId && !view && (
-                <div className="flex h-full flex-col items-center justify-center gap-5 px-6 text-center">
-                  <div className="neu-panel max-w-sm px-8 py-7">
-                    <p className="text-base font-semibold text-app-text">Apri una pagina per iniziare</p>
-                    <p className="mt-1.5 text-xs leading-relaxed text-app-text2">
-                      Scegli una pagina dalla barra laterale, cerca con la palette oppure crea la prima pagina di questo workspace.
-                    </p>
-                    <div className="mt-5 flex justify-center gap-2">
-                      <a href={`/w/${slug}?view=hub`} onClick={(e) => { e.preventDefault(); navigate("?view=hub"); }} className="neu-btn whitespace-nowrap px-4 py-2 text-sm text-app-text2">
-                        Le mie Task
-                      </a>
-                      <button type="button" onClick={() => createPage(null)} className="neu-btn jv-btn-primary whitespace-nowrap px-4 py-2 text-sm">
-                        Crea una pagina
-                      </button>
-                    </div>
-                  </div>
-                </div>
+                <HomeView user={user} workspace={currentWs} pages={pages} onNavigate={navigate} onCreatePage={createPage} />
               )}
             </ViewErrorBoundary>
           </main>

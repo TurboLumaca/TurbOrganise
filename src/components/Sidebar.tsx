@@ -6,6 +6,7 @@ import {
   ChevronRight,
   FileText,
   FilePlus2,
+  Home,
   ListChecks,
   Lock,
   MoreHorizontal,
@@ -450,6 +451,7 @@ export default function Sidebar(props: SidebarProps) {
   };
 
   const navItems: { icon: React.ReactNode; label: string; active?: boolean; href?: string; onClick: () => void }[] = [
+    { icon: <Home />, label: "Home", active: !view && !pageId, href: `/w/${slug}`, onClick: () => onNavigate("") },
     { icon: <ListChecks />, label: "Le mie Task", active: view === "hub", href: `/w/${slug}?view=hub`, onClick: () => onNavigate("?view=hub") },
     { icon: <FilePlus2 />, label: "Nuova pagina", onClick: () => onCreatePage(null) },
     { icon: <Table2 />, label: "Nuovo database", onClick: () => onCreatePage(null, true) },
@@ -661,6 +663,9 @@ export function SidebarMobile({ slug, currentWorkspace, pages, pageId, view, onN
         links[Math.max(0, Math.min(links.length - 1, next))]?.focus();
       }}
     >
+      <a href={`/w/${slug}`} onClick={(e) => go(e, () => onNavigate(""))} className={chip(!view && !pageId)}>
+        <Home className="size-3.5" aria-hidden /> Home
+      </a>
       <a href={`/w/${slug}?view=hub`} onClick={(e) => go(e, () => onNavigate("?view=hub"))} className={chip(view === "hub")}>
         <ListChecks className="size-3.5" aria-hidden /> Le mie Task
       </a>
