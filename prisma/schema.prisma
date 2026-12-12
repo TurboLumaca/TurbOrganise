@@ -94,6 +94,7 @@ model Page {
   comments    Comment[]
 
   @@index([workspaceId, parentId])
+  @@index([parentId, sortOrder])
   @@map("pages")
 }
 
@@ -123,6 +124,7 @@ model PageVersion {
   page Page @relation(fields: [pageId], references: [id], onDelete: Cascade)
   user User @relation(fields: [savedBy], references: [id])
 
+  @@index([pageId, createdAt])
   @@map("page_versions")
 }
 
@@ -141,6 +143,7 @@ model Comment {
   page Page @relation(fields: [pageId], references: [id], onDelete: Cascade)
   user User @relation(fields: [userId], references: [id])
 
+  @@index([pageId])
   @@map("comments")
 }
 

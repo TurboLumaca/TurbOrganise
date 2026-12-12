@@ -57,6 +57,16 @@ export type FileRef = { name: string; url: string };
 const fmtDateTime = (iso?: string) =>
   iso ? new Date(iso).toLocaleString("it-IT", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }) : "";
 
+/** Risultato (valore + errore) di una formula: unica implementazione, usata da cella, ordinamento e ricerca. */
+export function formulaResult(col: DbColumn, row: PropRow, ctx: PropContext, depth = 0) {
+  if (depth > 5) return { value: null as FormulaValue, error: "" };
+  return evalFormula(col.formula || "", (name) => {
+    const c = ctx.columns.find((x) => x.name === name);
+    if (c) return rawValue(c, row, ctx, depth + 1);
+    return name === "Titolo" || name === "Nome" || name === "Name" ? row.title : null;
+  });
+}
+
 /** Valore «grezzo» di una proprietà, compresi i tipi calcolati (usato da formule, ricerca e ordinamento). */
 export function rawValue(col: DbColumn, row: PropRow, ctx: PropContext, depth = 0): FormulaValue {
   const v = row.properties?.[col.name];
@@ -68,17 +78,7 @@ export function rawValue(col: DbColumn, row: PropRow, ctx: PropContext, depth = 
       const n = Number(row.properties?.__id) || (ctx.rowIndex !== undefined ? ctx.rowIndex + 1 : null);
       return n === null ? null : col.prefix ? `${col.prefix}-${n}` : n;
     }
-    case "formula": {
-      if (depth > 5) return null;
-      return evalFormula(col.formula || "", (name) => {
-        if (name === "Titolo" || name === "Nome" || name === "Name") {
-          const c = ctx.columns.find((x) => x.name === name);
-          if (!c) return row.title;
-        }
-        const c = ctx.columns.find((x) => x.name === name);
-        return c ? rawValue(c, row, ctx, depth + 1) : null;
-      }).value;
-    }
+    case "formula": return formulaResult(col, row, ctx, depth).value;
     case "relation":
       return Array.isArray(v) ? (v as string[]).map((id) => ctx.pages.find((p) => p.id === id)?.title || "") : [];
     case "file":
@@ -117,10 +117,7 @@ export function ExtraPropEditor({
 
   if (COMPUTED_TYPES.has(col.type)) {
     if (col.type === "formula") {
-      const { value: v, error } = evalFormula(col.formula || "", (name) => {
-        const c = ctx.columns.find((x) => x.name === name);
-        return c ? rawValue(c, row, ctx) : name === "Titolo" ? row.title : null;
-      });
+      const { value: v, error } = formulaResult(col, row, ctx);
       return (
         <span className={`jv-num ${compact ? "text-xs" : "text-sm"} ${error ? "text-red-600" : ""}`} title={error || col.formula}>
           {error ? "Errore nella formula" : formatFormulaValue(v)}

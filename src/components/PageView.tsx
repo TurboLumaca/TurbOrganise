@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Download, FolderInput, Link2, MessageSquare, TriangleAlert, Undo2, X } from "lucide-react";
 import Editor from "./Editor";
 import DatabaseView from "./DatabaseView";
-import { api, DbColumn, EditorBlockT, PageNode } from "./types";
+import { api, ApiError, DbColumn, EditorBlockT, PageNode } from "./types";
 import { InputDialog } from "./dialogs";
 import PageCover from "./PageCover";
 import Backlinks from "./Backlinks";
@@ -50,7 +50,9 @@ export default function PageView({ pageId, onChanged, onNavigate }: { pageId: st
   const [title, setTitle] = useState("");
   const [icon, setIcon] = useState("");
   const [blocks, setBlocks] = useState<EditorBlockT[]>([]);
-  const [conflict, setConflict] = useState(false);
+  const [conflictInfo, setConflictInfo] = useState<{ version: number } | null>(null);
+  const [saveState, setSaveState] = useState<"saved" | "dirty" | "saving" | "error">("saved");
+  const [editorNonce, setEditorNonce] = useState(0);
   const [savedAt, setSavedAt] = useState<Date | null>(null);
   const [panel, setPanel] = useState<"comments" | "versions" | "share" | null>(null);
   const [commentTarget, setCommentTarget] = useState<CommentTarget>(null);
@@ -62,7 +64,10 @@ export default function PageView({ pageId, onChanged, onNavigate }: { pageId: st
   const [copied, setCopied] = useState(false);
 
   const versionRef = useRef(1);
-  const dirtyRef = useRef(false);
+  const pendingRef = useRef<EditorBlockT[] | null>(null);
+  const baseRef = useRef<EditorBlockT[]>([]);
+  const retryRef = useRef(0);
+  const retryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const titleRef = useRef<HTMLInputElement>(null);
   const titleArmed = useRef(true);
@@ -78,7 +83,11 @@ export default function PageView({ pageId, onChanged, onNavigate }: { pageId: st
       versionRef.current = p.version;
       lastSnap.current = JSON.stringify(p.content || []);
       titleArmed.current = !p.title || p.title === "Senza titolo";
-      setConflict(false);
+      setEditorNonce((n) => n + 1);
+      baseRef.current = p.content || [];
+      pendingRef.current = null;
+      setConflictInfo(null);
+      setSaveState("saved");
       // breadcrumb risalendo i parent
       const chain: { id: string; title: string; icon: string | null }[] = [];
       let cur = p.parentId;
@@ -111,69 +120,104 @@ export default function PageView({ pageId, onChanged, onNavigate }: { pageId: st
     }
   }, [panel, loadVersions, page]);
 
-  /** Salvataggio con debounce e optimistic locking su version */
-  const save = useCallback(async (newBlocks: EditorBlockT[], force = false) => {
+  /**
+   * Salvataggio del contenuto con blocco ottimistico. Su 409 non si sovrascrive mai in automatico:
+   * se l'altra modifica era solo un'aggiunta in fondo (per es. da Claude via MCP) le due si uniscono,
+   * altrimenti compare un avviso con «Ricarica» o «Sovrascrivi». Gli errori di rete si ritentano.
+   */
+  const save = useCallback(async (newBlocks: EditorBlockT[], opts: { force?: boolean; depth?: number } = {}): Promise<void> => {
+    pendingRef.current = newBlocks;
+    setSaveState("saving");
     const body: Record<string, unknown> = { content: newBlocks };
-    if (!force) body.expectedVersion = versionRef.current;
+    if (opts.force) body.force = true; else body.expectedVersion = versionRef.current;
     try {
-      const r = await api<{ version: number; updatedAt: string }>(`/api/pages/${pageId}`, {
-        method: "PATCH",
-        body: JSON.stringify(body),
-      });
+      const r = await api<{ version: number; updatedAt: string }>(`/api/pages/${pageId}`, { method: "PATCH", body: JSON.stringify(body) });
       versionRef.current = r.version;
+      baseRef.current = newBlocks;
+      if (pendingRef.current === newBlocks) pendingRef.current = null;
+      retryRef.current = 0;
       setSavedAt(new Date(r.updatedAt));
       setPage((prev) => (prev ? { ...prev, version: r.version, updatedAt: r.updatedAt } : prev));
-      setConflict(false);
-      onChanged();
+      setConflictInfo(null);
+      setSaveState("saved");
     } catch (e) {
-      const msg = (e as Error).message;
-      if (!msg.includes("Conflitto")) return;
-      try {
-        const r = await api<{ version: number; updatedAt: string }>(`/api/pages/${pageId}`, {
-          method: "PATCH",
-          body: JSON.stringify({ content: newBlocks, force: true }),
-        });
-        versionRef.current = r.version;
-        setSavedAt(new Date(r.updatedAt));
-        setPage((prev) => (prev ? { ...prev, version: r.version, updatedAt: r.updatedAt, content: newBlocks } : prev));
-        setConflict(false);
-        onChanged();
-      } catch {
-        setConflict(true);
+      if (e instanceof ApiError && e.status === 409) {
+        const cur = ((e.body.current as { content?: EditorBlockT[] } | undefined)?.content || []) as EditorBlockT[];
+        const curVersion = Number(e.body.currentVersion) || versionRef.current;
+        const base = baseRef.current;
+        const onlyAppended = cur.length >= base.length && JSON.stringify(cur.slice(0, base.length)) === JSON.stringify(base);
+        if (onlyAppended && (opts.depth ?? 0) < 3) {
+          const extra = cur.slice(base.length);
+          const merged = [...newBlocks, ...extra];
+          versionRef.current = curVersion;
+          baseRef.current = cur;
+          if (extra.length > 0) {
+            // l'editor riparte dal contenuto unito
+            lastSnap.current = JSON.stringify(merged);
+            setBlocks(merged);
+            setEditorNonce((n) => n + 1);
+          }
+          return save(merged, { depth: (opts.depth ?? 0) + 1 });
+        }
+        setConflictInfo({ version: curVersion });
+        setSaveState("error");
+        return;
       }
+      // rete o server: si ritenta con attesa crescente, senza mai perdere il testo in memoria
+      setSaveState("error");
+      const wait = Math.min(30_000, 2000 * 2 ** retryRef.current++);
+      if (retryTimerRef.current) clearTimeout(retryTimerRef.current);
+      retryTimerRef.current = setTimeout(() => { if (pendingRef.current) void save(pendingRef.current); }, wait);
     }
-  }, [pageId, onChanged]);
+  }, [pageId]);
 
   const onEditorChange = (newBlocks: EditorBlockT[]) => {
     const snap = JSON.stringify(newBlocks);
     if (snap === lastSnap.current) return;
     lastSnap.current = snap;
     setBlocks(newBlocks);
-    dirtyRef.current = true;
+    pendingRef.current = newBlocks;
+    setSaveState((s) => (s === "error" ? s : "dirty"));
     if (timerRef.current) clearTimeout(timerRef.current);
-    timerRef.current = setTimeout(() => save(newBlocks), 800);
+    timerRef.current = setTimeout(() => { timerRef.current = null; void save(newBlocks); }, 800);
   };
 
-  const patchPage = async (data: Record<string, unknown>, refreshList = true) => {
-    try {
-      const r = await api<{ version: number; updatedAt: string }>(`/api/pages/${pageId}`, {
+  /** Prima di chiudere o cambiare pagina: invia subito le modifiche non ancora salvate. */
+  useEffect(() => {
+    const flush = () => {
+      if (timerRef.current) { clearTimeout(timerRef.current); timerRef.current = null; }
+      if (!pendingRef.current) return;
+      void fetch(`/api/pages/${pageId}`, {
         method: "PATCH",
-        body: JSON.stringify({ ...data, expectedVersion: versionRef.current }),
-      });
-      versionRef.current = r.version;
-      setPage((prev) => (prev ? { ...prev, version: r.version, updatedAt: r.updatedAt } : prev));
-      if (refreshList) onChanged();
-    } catch (e) {
-      if ((e as Error).message.includes("Conflitto")) {
-        const r = await api<{ version: number; updatedAt: string }>(`/api/pages/${pageId}`, {
-          method: "PATCH",
-          body: JSON.stringify({ ...data, force: true }),
-        });
-        versionRef.current = r.version;
-        setPage((prev) => (prev ? { ...prev, version: r.version, updatedAt: r.updatedAt } : prev));
-        if (refreshList) onChanged();
-      }
-    }
+        keepalive: true,
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ content: pendingRef.current, expectedVersion: versionRef.current }),
+      }).catch(() => {});
+      pendingRef.current = null;
+    };
+    const warn = (ev: BeforeUnloadEvent) => {
+      if (pendingRef.current) { ev.preventDefault(); ev.returnValue = ""; }
+    };
+    window.addEventListener("beforeunload", warn);
+    window.addEventListener("pagehide", flush);
+    return () => {
+      window.removeEventListener("beforeunload", warn);
+      window.removeEventListener("pagehide", flush);
+      if (retryTimerRef.current) clearTimeout(retryTimerRef.current);
+      flush();
+    };
+  }, [pageId]);
+
+  /** PATCH dei campi che non confliggono col contenuto (titolo, icona, visibilità, posizione…): niente force. */
+  const patchPage = async (data: Record<string, unknown>, refreshList = true) => {
+    const r = await api<{ version: number; updatedAt: string }>(`/api/pages/${pageId}`, {
+      method: "PATCH",
+      body: JSON.stringify(data),
+    });
+    // se la versione è saltata di più di 1, qualcun altro ha scritto: il prossimo salvataggio del contenuto lo scoprirà
+    if (r.version === versionRef.current + 1) versionRef.current = r.version;
+    setPage((prev) => (prev ? { ...prev, updatedAt: r.updatedAt } : prev));
+    if (refreshList) onChanged();
   };
 
 
@@ -220,7 +264,7 @@ export default function PageView({ pageId, onChanged, onNavigate }: { pageId: st
   const togglePublic = async () => {
     const r = await api<{ publicToken: string | null }>(`/api/pages/${pageId}`, {
       method: "PATCH",
-      body: JSON.stringify({ publicShare: !page?.publicToken, force: true }),
+      body: JSON.stringify({ publicShare: !page?.publicToken }),
     });
     setPage((prev) => (prev ? { ...prev, publicToken: r.publicToken } : prev));
     setCopied(false);
@@ -297,13 +341,29 @@ export default function PageView({ pageId, onChanged, onNavigate }: { pageId: st
             <option value="WORKSPACE">{VIS_LABEL.WORKSPACE}</option>
           </select>
           <span className="jv-num text-[11px] text-app-text3">
-            Salvato {(savedAt ?? new Date(page.updatedAt)).toLocaleString("it-IT", { hour: "2-digit", minute: "2-digit", day: "2-digit", month: "short" })}
+            {saveState === "saved" ? "Salvato" : "Ultimo salvataggio"} {(savedAt ?? new Date(page.updatedAt)).toLocaleString("it-IT", { hour: "2-digit", minute: "2-digit", day: "2-digit", month: "short" })}
           </span>
-          {conflict && (
-            <span className="neu-badge" style={{ color: "var(--app-amber-ink)" }}>
+          {saveState === "saving" && <span className="text-[11px] text-app-text3">Salvataggio…</span>}
+          {saveState === "dirty" && <span className="text-[11px] text-app-text3">Modifiche non salvate…</span>}
+          {saveState === "error" && !conflictInfo && (
+            <span className="neu-badge" role="alert" data-testid="save-error" style={{ color: "var(--app-amber-ink)" }}>
               <TriangleAlert className="size-3" aria-hidden />
-              Conflitto di versione, modificata da altri
-              <button onClick={load} className="ml-1 underline">ricarica</button>
+              Non salvato, riprovo…
+              <button onClick={() => pendingRef.current && void save(pendingRef.current)} className="ml-1 underline">riprova ora</button>
+            </span>
+          )}
+          {conflictInfo && (
+            <span className="neu-badge" role="alert" data-testid="save-conflict" style={{ color: "var(--app-amber-ink)" }}>
+              <TriangleAlert className="size-3" aria-hidden />
+              La pagina è stata modificata altrove
+              <button onClick={load} className="ml-1 underline" data-testid="conflict-reload">ricarica (perdi le tue modifiche)</button>
+              <button
+                onClick={() => pendingRef.current && void save(pendingRef.current, { force: true })}
+                className="ml-1 underline"
+                data-testid="conflict-overwrite"
+              >
+                sovrascrivi con la tua versione
+              </button>
             </span>
           )}
           <div className="ml-auto flex gap-1.5">
@@ -387,7 +447,7 @@ export default function PageView({ pageId, onChanged, onNavigate }: { pageId: st
         ) : (
           page.canWrite ? (
             <Editor
-              key={pageId}
+              key={`${pageId}-${editorNonce}`}
               initialContent={blocks}
               onChange={onEditorChange}
               workspaceId={page.workspaceId}

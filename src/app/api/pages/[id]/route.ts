@@ -3,6 +3,7 @@ import { randomBytes } from "node:crypto";
 import { prisma } from "@/lib/db";
 import { getCurrentUser } from "@/lib/auth";
 import { canReadPage, canWritePage } from "@/lib/perm";
+import { ConflictError, archiveTree, snapshotVersion, updatePageLocked } from "@/lib/pages";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -80,14 +81,7 @@ export async function PATCH(req: NextRequest, ctx: Ctx) {
     }
   }
 
-  if (expectedVersion !== undefined && !force && expectedVersion !== page.version) {
-    return NextResponse.json(
-      { error: "Conflitto di versione", currentVersion: page.version },
-      { status: 409 }
-    );
-  }
-
-  const data: Record<string, unknown> = { version: { increment: 1 } };
+  const data: Record<string, unknown> = {};
   if (title !== undefined) data.title = title;
   if (icon !== undefined) data.icon = icon;
   if (content !== undefined) data.content = JSON.stringify(content);
@@ -99,32 +93,48 @@ export async function PATCH(req: NextRequest, ctx: Ctx) {
   if (parentId !== undefined) data.parentId = parentId || null;
   if (assigneeId !== undefined) data.assigneeId = assigneeId || null;
 
-  const updated = await prisma.page.update({ where: { id }, data: data as never });
+  // Il blocco di versione vale solo per i campi che un'altra scrittura potrebbe sovrascrivere
+  // (contenuto, proprietà complete, schema). Titolo, icona, spostamenti ecc. non confliggono.
+  const guarded = content !== undefined || properties !== undefined || databaseSchema !== undefined;
+  const lockExpected = guarded && !force && typeof expectedVersion === "number" ? expectedVersion : undefined;
+  const append = Array.isArray(body.contentAppend) ? (body.contentAppend as unknown[]) : null;
+  const propsPatch = body.propertiesPatch && typeof body.propertiesPatch === "object" && !Array.isArray(body.propertiesPatch)
+    ? (body.propertiesPatch as Record<string, unknown>) : null;
+  const merging = !!(append || propsPatch);
 
-  // Snapshot cronologia versioni quando cambia il contenuto in modo sostanziale (§3.4)
-  if (content !== undefined) {
-    const count = await prisma.pageVersion.count({ where: { pageId: id } });
-    const last = await prisma.pageVersion.findFirst({ where: { pageId: id }, orderBy: { createdAt: "desc" } });
-    const newSnap = JSON.stringify(content);
-    const age = last ? Date.now() - new Date(last.createdAt).getTime() : Infinity;
-    if (!last || last.contentSnapshot !== newSnap) {
-      if (!last || age > 10 * 60 * 1000) {
-        await prisma.pageVersion.create({
-          data: {
-            pageId: id,
-            contentSnapshot: newSnap,
-            propertiesSnapshot: updated.properties,
-            versionNumber: count + 1,
-            savedBy: user.id,
-          },
-        });
-      } else {
-        await prisma.pageVersion.update({
-          where: { id: last.id },
-          data: { contentSnapshot: newSnap, propertiesSnapshot: updated.properties },
-        });
+  let updated;
+  try {
+    for (let attempt = 0; ; attempt++) {
+      const cur = attempt === 0 ? page : await prisma.page.findUniqueOrThrow({ where: { id } });
+      const d = { ...data };
+      if (append) d.content = JSON.stringify([...(cur.content ? JSON.parse(cur.content) : []), ...append]);
+      if (propsPatch) {
+        const merged: Record<string, unknown> = { ...(cur.properties ? JSON.parse(cur.properties) : {}), ...propsPatch };
+        for (const k of Object.keys(merged)) if (merged[k] === null) delete merged[k];
+        d.properties = JSON.stringify(merged);
+      }
+      try {
+        updated = await updatePageLocked(id, d, merging ? cur.version : lockExpected);
+        break;
+      } catch (e) {
+        if (!(merging && e instanceof ConflictError && attempt < 5)) throw e;
       }
     }
+  } catch (e) {
+    if (e instanceof ConflictError) {
+      return NextResponse.json(
+        { error: "Conflitto di versione", currentVersion: e.currentVersion, current: { title: e.current?.title, content: e.current?.content ? JSON.parse(e.current.content) : [] } },
+        { status: 409 }
+      );
+    }
+    throw e;
+  }
+  const contentChanged = content !== undefined || append !== null;
+  const finalContent = content !== undefined ? JSON.stringify(content) : updated.content;
+
+  // Snapshot cronologia versioni quando cambia il contenuto (nuovo snapshot ogni 10 minuti, altrimenti aggiorna l'ultimo)
+  if (contentChanged && finalContent) {
+    await snapshotVersion(id, finalContent, updated.properties, user.id, 10 * 60 * 1000);
   }
 
   if (body.publicShare === true) {
@@ -155,8 +165,7 @@ export async function DELETE(_req: NextRequest, ctx: Ctx) {
   const page = await prisma.page.findUnique({ where: { id } });
   if (!page) return NextResponse.json({ error: "Pagina non trovata" }, { status: 404 });
   if (!(await canWritePage(id, user))) return NextResponse.json({ error: "Accesso negato" }, { status: 403 });
-  await prisma.page.update({ where: { id }, data: { isArchived: true, archivedAt: new Date() } });
-  // Archivia ricorsivamente i figli
-  await prisma.page.updateMany({ where: { parentId: id }, data: { isArchived: true, archivedAt: new Date() } });
+  // Archivia la pagina e tutti i discendenti (stesso archivedAt)
+  await archiveTree(id);
   return NextResponse.json({ ok: true });
 }

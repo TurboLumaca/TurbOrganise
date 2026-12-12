@@ -16,7 +16,7 @@ import {
 } from "@dnd-kit/core";
 import { Bar, BarChart, CartesianGrid, Cell, Legend, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { Settings2, ChevronLeft, ChevronRight, Copy, FileText, GripVertical, Plus, Search, Trash2, X } from "lucide-react";
-import { api, DbColumn } from "./types";
+import { api, DbColumn, propsDiff } from "./types";
 import type { PageData } from "./PageView";
 import RowPanel from "./RowPanel";
 import { InputDialog } from "./dialogs";
@@ -163,6 +163,12 @@ export default function DatabaseView({
   };
 
   const updateRow = async (rowId: string, data: Record<string, unknown>) => {
+    // si inviano solo le proprietà cambiate: una modifica concorrente di altre colonne (per es. da Claude) non si perde
+    if (data.properties && typeof data.properties === "object") {
+      const { properties, ...rest } = data;
+      const before = rows.find((r) => r.id === rowId)?.properties;
+      data = { ...rest, propertiesPatch: propsDiff(before, properties as Record<string, unknown>) };
+    }
     await api(`/api/pages/${rowId}`, { method: "PATCH", body: JSON.stringify(data) });
     await loadRows();
     onChanged();
@@ -258,7 +264,7 @@ export default function DatabaseView({
     await Promise.all(
       ids.map((id) => {
         const r = rows.find((x) => x.id === id);
-        return api(`/api/pages/${id}`, { method: "PATCH", body: JSON.stringify({ properties: { ...(r?.properties || {}), [col.name]: value } }) });
+        return api(`/api/pages/${id}`, { method: "PATCH", body: JSON.stringify({ propertiesPatch: { [col.name]: value } }) });
       })
     );
     await loadRows();

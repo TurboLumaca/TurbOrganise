@@ -1,6 +1,7 @@
 import { prisma } from "./db";
 import { canReadPage, canWritePage } from "./perm";
 import { markdownToBlocks, blocksToMarkdown } from "./markdown";
+import { ConflictError, snapshotVersion, updatePageLocked } from "./pages";
 
 export interface McpUser {
   id: string;
@@ -185,15 +186,6 @@ function normalizeProps(cols: Col[], input: Record<string, unknown>): Record<str
   return out;
 }
 
-async function snapshotVersion(pageId: string, content: string, properties: string | null, userId: string) {
-  const last = await prisma.pageVersion.findFirst({ where: { pageId }, orderBy: { createdAt: "desc" } });
-  if (last && last.contentSnapshot === content) return;
-  const count = await prisma.pageVersion.count({ where: { pageId } });
-  await prisma.pageVersion.create({
-    data: { pageId, contentSnapshot: content, propertiesSnapshot: properties, versionNumber: count + 1, savedBy: userId },
-  });
-}
-
 async function nextRowId(databaseId: string) {
   const siblings = await prisma.page.findMany({ where: { parentId: databaseId }, select: { properties: true } });
   let max = 0;
@@ -339,9 +331,7 @@ export async function executeTool(
       const page = await prisma.page.findUnique({ where: { id: String(args.page_id) } });
       if (!page || page.isArchived) throw new Error("Pagina non trovata");
       if (!(await canWritePage(page.id, user))) throw new Error("Accesso negato alla pagina");
-      if (args.expected_version !== undefined && args.expected_version !== page.version)
-        throw new Error(`Conflitto di versione: attesa ${args.expected_version}, attuale ${page.version}`);
-      const data: Record<string, unknown> = { version: { increment: 1 } };
+      const data: Record<string, unknown> = {};
       if (args.title !== undefined) data.title = String(args.title);
       if (args.icon !== undefined) data.icon = args.icon || null;
       if (name === "append_content") {
@@ -359,7 +349,14 @@ export async function executeTool(
         for (const k of Object.keys(merged)) if (merged[k] === null) delete merged[k];
         data.properties = JSON.stringify(merged);
       }
-      const updated = await prisma.page.update({ where: { id: page.id }, data: data as never });
+      let updated;
+      try {
+        // append: il blocco usa sempre la versione letta, così due append concorrenti non si perdono contenuto
+        updated = await updatePageLocked(page.id, data, args.expected_version ?? (name === "append_content" ? page.version : undefined));
+      } catch (e) {
+        if (e instanceof ConflictError) throw new Error(`Conflitto di versione: attesa ${args.expected_version}, attuale ${e.currentVersion}. Rileggi la pagina con get_page.`);
+        throw e;
+      }
       if (typeof data.content === "string") await snapshotVersion(page.id, data.content, updated.properties, user.id);
       return { id: updated.id, title: updated.title, version: updated.version, updated_at: updated.updatedAt, url: await pageUrl(updated, baseUrl) };
     }

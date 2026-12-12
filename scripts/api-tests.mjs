@@ -505,3 +505,122 @@ test("Front-end", async (t) => {
     assert.ok(res.url.includes("/w/"));
   });
 });
+
+// ---------- Correzioni dalla revisione del codice (dic 2026) ----------
+test("Revisione: cestino ricorsivo, blocco ottimistico, SSRF", async (t) => {
+  const A = await ownerLogin();
+  const ws = (await call("/api/workspaces", { jar: A.jar })).data[0];
+  const mk = async (title, parent_id, extra = {}) =>
+    (await call("/api/pages", { method: "POST", jar: A.jar, body: { workspace_id: ws.id, title, parent_id, ...extra } })).data.id;
+  const alive = async () => new Set((await call(`/api/pages?workspace_id=${ws.id}`, { jar: A.jar })).data.map((p) => p.id));
+
+  await t.test("F1: eliminare A>B>C archivia anche il nipote; il cestino mostra solo A; il ripristino riporta tutti", async () => {
+    const a = await mk("Nonno", undefined), b = await mk("Padre", a), c = await mk("Nipote", b);
+    assert.equal((await call(`/api/pages/${a}`, { method: "DELETE", jar: A.jar })).status, 200);
+    const live = await alive();
+    assert.ok(!live.has(a) && !live.has(b) && !live.has(c), "nessuno resta vivo");
+    const trash = (await call(`/api/trash?workspace_id=${ws.id}`, { jar: A.jar })).data;
+    assert.ok(trash.some((p) => p.id === a), "A nel cestino");
+    assert.ok(!trash.some((p) => p.id === b || p.id === c), "B e C non compaiono da soli");
+    assert.equal((await call("/api/trash", { method: "POST", jar: A.jar, body: { id: a } })).status, 200);
+    const live2 = await alive();
+    assert.ok(live2.has(a) && live2.has(b) && live2.has(c), "tutto ripristinato");
+  });
+
+  await t.test("F1: un figlio cestinato prima e a parte NON torna con il padre; ripristinare un figlio col padre nel cestino lo porta alla radice", async () => {
+    const a = await mk("Padre2", undefined), b = await mk("Figlio2", a), c = await mk("Figlio2b", a);
+    await call(`/api/pages/${b}`, { method: "DELETE", jar: A.jar });
+    await new Promise((r) => setTimeout(r, 1200));
+    await call(`/api/pages/${a}`, { method: "DELETE", jar: A.jar });
+    await call("/api/trash", { method: "POST", jar: A.jar, body: { id: a } });
+    const live = await alive();
+    assert.ok(live.has(a) && live.has(c), "padre e figlio c tornano");
+    assert.ok(!live.has(b), "b era già nel cestino: resta lì");
+    // ripristino di b con padre vivo → torna sotto a; poi cestino padre, ripristino solo il figlio → radice
+    await call("/api/trash", { method: "POST", jar: A.jar, body: { id: b } });
+    await call(`/api/pages/${b}`, { method: "DELETE", jar: A.jar });
+    await new Promise((r) => setTimeout(r, 1200));
+    await call(`/api/pages/${a}`, { method: "DELETE", jar: A.jar });
+    await call("/api/trash", { method: "POST", jar: A.jar, body: { id: b } });
+    const pb = (await call(`/api/pages/${b}`, { jar: A.jar })).data;
+    assert.equal(pb.parentId, null, "figlio ripristinato con padre nel cestino → radice");
+  });
+
+  await t.test("F1: eliminazione definitiva dell'albero rimuove tutti i discendenti", async () => {
+    const a = await mk("Da purgare", undefined), b = await mk("f", a), c = await mk("n", b);
+    await call(`/api/pages/${a}`, { method: "DELETE", jar: A.jar });
+    assert.equal((await call(`/api/trash?id=${a}`, { method: "DELETE", jar: A.jar })).status, 200);
+    const r = await db.query(`SELECT count(*)::int AS n FROM pages WHERE id = ANY($1)`, [[a, b, c]]);
+    assert.equal(r.rows[0].n, 0);
+  });
+
+  await t.test("F13: DELETE /api/trash su una pagina viva è rifiutato", async () => {
+    const p = await mk("Viva", undefined);
+    const r = await call(`/api/trash?id=${p}`, { method: "DELETE", jar: A.jar });
+    assert.ok(r.status >= 400);
+    assert.ok((await alive()).has(p));
+  });
+
+  await t.test("F5: 4 PATCH concorrenti con la stessa expectedVersion → esattamente 1 vince", async () => {
+    const p = await mk("Concorrenza", undefined);
+    const v = (await call(`/api/pages/${p}`, { jar: A.jar })).data.version;
+    const res = await Promise.all([1, 2, 3, 4].map((i) =>
+      call(`/api/pages/${p}`, { method: "PATCH", jar: A.jar, body: { content: [{ type: "paragraph", content: `v${i}` }], expectedVersion: v } })));
+    const codes = res.map((r) => r.status).sort();
+    assert.deepEqual(codes, [200, 409, 409, 409]);
+  });
+
+  await t.test("F2: il 409 restituisce il contenuto corrente; titolo/icona non confliggono mai", async () => {
+    const p = await mk("Conflitto", undefined);
+    const v = (await call(`/api/pages/${p}`, { jar: A.jar })).data.version;
+    await call(`/api/pages/${p}`, { method: "PATCH", jar: A.jar, body: { content: [{ type: "paragraph", content: "dal server" }], expectedVersion: v } });
+    const late = await call(`/api/pages/${p}`, { method: "PATCH", jar: A.jar, body: { content: [{ type: "paragraph", content: "tardivo" }], expectedVersion: v } });
+    assert.equal(late.status, 409);
+    assert.equal(late.data.current.content[0].content, "dal server");
+    assert.ok(late.data.currentVersion > v);
+    const title = await call(`/api/pages/${p}`, { method: "PATCH", jar: A.jar, body: { title: "Nuovo titolo", expectedVersion: v } });
+    assert.equal(title.status, 200, "il titolo non è protetto dalla versione");
+    // aggiunta atomica di blocchi
+    const app = await call(`/api/pages/${p}`, { method: "PATCH", jar: A.jar, body: { contentAppend: [{ type: "paragraph", content: "aggiunto" }] } });
+    assert.equal(app.status, 200);
+    const g = (await call(`/api/pages/${p}`, { jar: A.jar })).data;
+    assert.equal(g.content.length, 2);
+    assert.equal(g.content[1].content, "aggiunto");
+  });
+
+  await t.test("F2/MCP: append_content concorrenti non perdono blocchi; update con versione vecchia → errore", async () => {
+    const tok = (await call("/api/tokens", { method: "POST", jar: A.jar, body: { name: "rev" } })).data.token;
+    const p = await mk("Append", undefined);
+    const rpc = (name, args) => jsonrpc(tok, "tools/call", { name, arguments: args });
+    const out = await Promise.all([1, 2, 3].map((i) => rpc("append_content", { page_id: p, markdown_content: `riga ${i}` })));
+    const ok = out.filter((o) => !o.data.result?.isError).length;
+    const g = (await call(`/api/pages/${p}`, { jar: A.jar })).data;
+    assert.equal(g.content.length, ok, "ogni append riuscito è presente, nessuno sovrascritto");
+    const stale = await rpc("update_page", { page_id: p, title: "x", expected_version: 1 });
+    assert.ok(stale.data.result?.isError, "versione vecchia rifiutata");
+  });
+
+  await t.test("propertiesPatch: modifica una colonna senza toccare le altre", async () => {
+    const db1 = (await call("/api/pages", { method: "POST", jar: A.jar, body: { workspace_id: ws.id, title: "DBpatch", is_database: true,
+      database_schema: [{ id: "c1", name: "A", type: "text" }, { id: "c2", name: "B", type: "text" }] } })).data.id;
+    const row = await mk("riga", db1, { properties: { A: "1", B: "2" } });
+    await call(`/api/pages/${row}`, { method: "PATCH", jar: A.jar, body: { propertiesPatch: { A: "uno" } } });
+    await call(`/api/pages/${row}`, { method: "PATCH", jar: A.jar, body: { propertiesPatch: { B: null } } });
+    const g = (await call(`/api/pages/${row}`, { jar: A.jar })).data;
+    assert.equal(g.properties.A, "uno");
+    assert.ok(!("B" in g.properties));
+  });
+
+  await t.test("F14: IPv6 mappato su IPv4 privato rifiutato nell'anteprima link", async () => {
+    for (const u of ["http://[::ffff:127.0.0.1]:8080/", "http://[::ffff:7f00:1]/", "http://[::1]/", "http://169.254.169.254/"]) {
+      const r = await call(`/api/link-preview?url=${encodeURIComponent(u)}`, { jar: A.jar });
+      assert.equal(r.status, 400, u);
+    }
+  });
+
+  await t.test("F21: header anti-iframe", async () => {
+    const r = await fetch(BASE + "/login");
+    assert.equal(r.headers.get("x-frame-options"), "DENY");
+    assert.match(r.headers.get("content-security-policy") || "", /frame-ancestors 'none'/);
+  });
+});

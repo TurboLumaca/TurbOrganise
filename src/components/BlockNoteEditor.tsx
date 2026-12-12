@@ -149,11 +149,11 @@ export default function BlockNoteEditor({
         return { id: created.id, title: "Senza titolo" };
       },
       moveBlocksTo: async (blocks, targetPageId) => {
-        const target = await api<{ content: EditorBlockT[] }>(`/api/pages/${targetPageId}`);
         const incoming = (blocks as EditorBlockT[]).map((block) => ({ ...block, id: undefined }));
+        // aggiunta atomica lato server: nessuna lettura-modifica-scrittura sul client
         await api(`/api/pages/${targetPageId}`, {
           method: "PATCH",
-          body: JSON.stringify({ content: [...(target.content || []), ...incoming], force: true }),
+          body: JSON.stringify({ contentAppend: incoming }),
         });
         editor.removeBlocks((blocks as { id: string }[]).map((block) => block.id));
       },

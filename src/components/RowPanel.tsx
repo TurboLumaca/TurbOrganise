@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { motion } from "motion/react";
 import { Calendar, Expand, User, X } from "lucide-react";
 import Editor from "./Editor";
-import { api, DbColumn } from "./types";
+import { api, ApiError, DbColumn, propsDiff } from "./types";
 import type { PageData } from "./PageView";
 import { COMPUTED_TYPES, EXTRA_TYPES, ExtraPropEditor, TYPE_LABEL } from "./db/props";
 
@@ -70,20 +70,26 @@ export default function RowPanel({
 
   useEffect(() => { load(); }, [load]);
 
-  /** PATCH robusto: prova con optimistic lock, in caso di conflitto forza (last-write-wins per le proprietà) */
+  /** PATCH della riga: le proprietà si inviano come differenza (nessun conflitto con altre modifiche); il contenuto ha il blocco di versione. */
   const patchRow = async (data: Record<string, unknown>) => {
+    let body: Record<string, unknown> = data;
+    if (data.properties && typeof data.properties === "object") {
+      const { properties, ...rest } = data;
+      body = { ...rest, propertiesPatch: propsDiff(row?.properties, properties as Record<string, unknown>) };
+    }
+    if (body.content !== undefined) body = { ...body, expectedVersion: versionRef.current };
     try {
-      const r = await api<{ version: number }>(`/api/pages/${rowId}`, {
-        method: "PATCH",
-        body: JSON.stringify({ ...data, expectedVersion: versionRef.current }),
-      });
+      const r = await api<{ version: number }>(`/api/pages/${rowId}`, { method: "PATCH", body: JSON.stringify(body) });
       versionRef.current = r.version;
-    } catch {
-      const r = await api<{ version: number }>(`/api/pages/${rowId}`, {
-        method: "PATCH",
-        body: JSON.stringify({ ...data, force: true }),
-      });
-      versionRef.current = r.version;
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 409) {
+        // la riga è cambiata altrove: si ricarica e si riprova una volta con la versione attuale
+        const retry = await api<{ version: number }>(`/api/pages/${rowId}`, {
+          method: "PATCH",
+          body: JSON.stringify({ ...body, expectedVersion: Number(e.body.currentVersion) }),
+        });
+        versionRef.current = retry.version;
+      } else throw e;
     }
     setSavedAt(new Date());
     onChanged();

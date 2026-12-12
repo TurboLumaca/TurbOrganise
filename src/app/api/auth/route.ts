@@ -60,6 +60,10 @@ export async function POST(req: NextRequest) {
     if (!name) return NextResponse.json({ error: "Il nome è obbligatorio" }, { status: 400 });
     if (password.length < 8) return NextResponse.json({ error: "La password deve avere almeno 8 caratteri" }, { status: 400 });
     const allowed = process.env.OWNER_EMAIL?.trim().toLowerCase();
+    // In produzione (Vercel) senza OWNER_EMAIL chiunque raggiungesse un DB vuoto diventerebbe proprietario.
+    if (!allowed && process.env.VERCEL) {
+      return NextResponse.json({ error: "Setup disabilitato: imposta OWNER_EMAIL nelle variabili d'ambiente" }, { status: 403 });
+    }
     if (allowed && allowed !== email) return NextResponse.json({ error: "Email non autorizzata" }, { status: 403 });
     const passwordHash = await hashPassword(password);
     try {

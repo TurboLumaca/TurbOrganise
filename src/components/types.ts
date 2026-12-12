@@ -54,6 +54,13 @@ export interface EditorBlockT {
   children?: EditorBlockT[];
 }
 
+/** Errore di una chiamata API: conserva stato HTTP e corpo (per es. il contenuto corrente in un 409). */
+export class ApiError extends Error {
+  constructor(message: string, public status: number, public body: Record<string, unknown> = {}) {
+    super(message);
+  }
+}
+
 export async function api<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, {
     ...init,
@@ -64,7 +71,16 @@ export async function api<T>(url: string, init?: RequestInit): Promise<T> {
   }
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
-    throw new Error((body as { error?: string }).error || `Errore ${res.status}`);
+    throw new ApiError((body as { error?: string }).error || `Errore ${res.status}`, res.status, body as Record<string, unknown>);
   }
   return res.json() as Promise<T>;
+}
+
+/** Differenza tra due oggetti di proprietà: solo le chiavi cambiate (null = rimossa), per `propertiesPatch`. */
+export function propsDiff(before: Record<string, unknown> | null | undefined, after: Record<string, unknown>) {
+  const out: Record<string, unknown> = {};
+  const b = before || {};
+  for (const k of Object.keys(after)) if (JSON.stringify(after[k]) !== JSON.stringify(b[k])) out[k] = after[k] ?? null;
+  for (const k of Object.keys(b)) if (!(k in after)) out[k] = null;
+  return out;
 }

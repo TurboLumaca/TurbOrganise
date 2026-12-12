@@ -375,7 +375,7 @@ export default function Sidebar(props: SidebarProps) {
     await fetch(`/api/pages/${n.id}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ parentId: values.parent || null, force: true }),
+      body: JSON.stringify({ parentId: values.parent || null }),
     });
     onChanged();
   };
@@ -425,7 +425,7 @@ export default function Sidebar(props: SidebarProps) {
     await fetch(`/api/pages/${n.id}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ title: values.title.trim(), expectedVersion: n.version, force: true }),
+      body: JSON.stringify({ title: values.title.trim() }),
     });
     onChanged();
   };
