@@ -15,12 +15,13 @@ import {
   useSensors,
 } from "@dnd-kit/core";
 import { Bar, BarChart, CartesianGrid, Cell, Legend, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { ChevronLeft, ChevronRight, Copy, FileText, GripVertical, Plus, Search, Trash2, X } from "lucide-react";
+import { Settings2, ChevronLeft, ChevronRight, Copy, FileText, GripVertical, Plus, Search, Trash2, X } from "lucide-react";
 import { api, DbColumn } from "./types";
 import type { PageData } from "./PageView";
 import RowPanel from "./RowPanel";
 import { InputDialog } from "./dialogs";
 import TimelineView from "./db/TimelineView";
+import SettingsPanel from "./db/SettingsPanel";
 import ViewTabs, { newViewId, VIEW_TYPES, type DbViewDef, type ViewType } from "./db/ViewTabs";
 import { COMPUTED_TYPES, displayValue, EXTRA_TYPES, ExtraPropEditor, rawValue, TYPE_LABEL, type PropContext } from "./db/props";
 import {
@@ -83,6 +84,7 @@ export default function DatabaseView({
     } catch {}
     return views[0].id;
   });
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [renameView, setRenameView] = useState<DbViewDef | null>(null);
   const viewsSaveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const persistViews = (next: DbViewDef[]) => {
@@ -324,7 +326,13 @@ export default function DatabaseView({
   const textOf = (c: DbColumn, r: RowT) => displayValue(c, r, ctxFor(r));
 
   // ------- Vista Kanban: raggruppamento per proprietà Select -------
-  const groupColumn = useMemo(() => columns.find((c) => c.type === "select" || c.type === "status"), [columns]);
+  const groupByName = activeView.groupBy || "";
+  const groupColumn = useMemo(
+    () =>
+      columns.find((c) => c.name === groupByName && (c.type === "select" || c.type === "status")) ||
+      columns.find((c) => c.type === "select" || c.type === "status"),
+    [columns, groupByName]
+  );
   const kanbanGroups = useMemo(() => {
     if (!groupColumn) return [];
     const groups = (groupColumn.options || []).map((o) => ({ label: o.label, color: o.color, rows: rows.filter((r) => r.properties?.[groupColumn.name] === o.label) }));
@@ -515,6 +523,16 @@ export default function DatabaseView({
         </select>
 
         <div className="ml-auto flex items-center gap-2">
+          <button
+            type="button"
+            data-testid="db-settings-btn"
+            aria-expanded={settingsOpen}
+            onClick={() => setSettingsOpen((o) => !o)}
+            className={`${toolBtn} ${settingsOpen ? "neu-active" : ""}`}
+          >
+            <Settings2 className="size-3.5" aria-hidden />
+            Impostazioni
+          </button>
           {page.canWrite && (
             <button onClick={() => setNewColOpen(true)} className={toolBtn}>
               <Plus className="size-3.5" aria-hidden />
@@ -824,6 +842,35 @@ export default function DatabaseView({
         )}
       </AnimatePresence>
 
+      {/* Pannello impostazioni vista e database */}
+      <AnimatePresence>
+        {settingsOpen && (
+          <SettingsPanel
+            key="settings"
+            view={{ ...activeView, type: mode }}
+            columns={columns}
+            canWrite={!!page.canWrite}
+            hidden={hidden}
+            filterCol={filterCol}
+            filterValue={filterValue}
+            sort={sort}
+            groupBy={groupByName}
+            onClose={() => setSettingsOpen(false)}
+            onRenameView={(name) => patchActive({ name })}
+            onMode={changeMode}
+            onHidden={changeHidden}
+            onFilter={(c, v) => { setFilterCol(c); setFilterValue(v); patchActive({ filterCol: c, filterValue: v }); }}
+            onSort={changeSort}
+            onGroup={(name) => patchActive({ groupBy: name })}
+            onAddProp={() => setNewColOpen(true)}
+            onEditProp={setRenameCol}
+            onChangeType={(c, type) => void saveSchema(columns.map((col) => (col.id === c.id ? { ...col, type } : col)))}
+            onDeleteProp={(c) => void saveSchema(columns.filter((col) => col.id !== c.id))}
+            onReorderProps={(cols) => void saveSchema(cols)}
+          />
+        )}
+      </AnimatePresence>
+
       {/* Scheda della riga (peek) */}
       <AnimatePresence>
         {peekId && (
@@ -853,6 +900,7 @@ export default function DatabaseView({
           {
             key: "options",
             label: "Opzioni",
+            optional: true,
             placeholder: "Da fare, In corso, Fatto",
             hint: "Separate da virgola, per i tipi Select e Multi-select.",
           },
@@ -867,10 +915,11 @@ export default function DatabaseView({
           {
             key: "formula",
             label: "Formula",
+            optional: true,
             placeholder: 'prop("Prezzo") * prop("Quantità")',
             hint: "Solo per il tipo Formula. Funzioni: if, concat, round, sum, min, max, length, dateBetween, now…",
           },
-          { key: "prefix", label: "Prefisso ID", placeholder: "TASK", hint: "Facoltativo, solo per il tipo ID." },
+          { key: "prefix", label: "Prefisso ID", optional: true, placeholder: "TASK", hint: "Facoltativo, solo per il tipo ID." },
         ]}
         submitLabel="Aggiungi"
         onClose={() => setNewColOpen(false)}

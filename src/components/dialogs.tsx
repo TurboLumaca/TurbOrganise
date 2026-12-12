@@ -28,6 +28,8 @@ export interface DialogField {
   placeholder?: string;
   initial?: string;
   hint?: string;
+  /** Campo facoltativo: non blocca il pulsante di conferma. */
+  optional?: boolean;
 }
 
 /** Dialog con campi: sostituisce i prompt nativi del browser. */
@@ -59,7 +61,7 @@ export function InputDialog({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
-  const canSubmit = fields.every((f) => f.initial !== undefined || (values[f.key] || "").trim() !== "");
+  const canSubmit = fields.every((f) => f.initial !== undefined || f.optional || (values[f.key] || "").trim() !== "");
 
   return (
     <Dialog open={open} onOpenChange={(o) => !o && onClose()}>

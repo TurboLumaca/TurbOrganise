@@ -20,6 +20,7 @@ export interface DbViewDef {
   filterValue?: string;
   sort?: { name: string; dir: "asc" | "desc" } | null;
   hidden?: string[];
+  groupBy?: string;
 }
 
 export const VIEW_TYPES: { key: ViewType; label: string; icon: React.ReactNode }[] = [
