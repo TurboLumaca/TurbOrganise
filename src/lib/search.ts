@@ -1,4 +1,5 @@
 import { Prisma } from "@/generated/prisma/client";
+import { hiddenByAncestors } from "./perm";
 import { prisma } from "./db";
 
 export type SearchOpts = {
@@ -45,7 +46,7 @@ export async function searchPages(o: SearchOpts) {
     ...(o.from || o.to ? { updatedAt: { ...(o.from ? { gte: o.from } : {}), ...(o.to ? { lt: o.to } : {}) } } : {}),
     ...(under ? { id: { in: under } } : {}),
   };
-  return prisma.page.findMany({
+  const rows = await prisma.page.findMany({
     where,
     select: {
       id: true, title: true, icon: true, isDatabase: true, workspaceId: true, parentId: true, visibility: true,
@@ -57,4 +58,7 @@ export async function searchPages(o: SearchOpts) {
     orderBy: { updatedAt: "desc" },
     take: o.limit ?? 30,
   });
+  // ereditarietà: via le pagine nascoste da un antenato privato
+  const hidden = await hiddenByAncestors(rows.map((r) => r.id), o.userId);
+  return hidden.size ? rows.filter((r) => !hidden.has(r.id)) : rows;
 }

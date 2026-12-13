@@ -1,5 +1,5 @@
 import { prisma } from "./db";
-import { filterVisiblePages } from "./perm";
+import { filterVisiblePages, hiddenByAncestors } from "./perm";
 import type { PageNode, UserInfo, WorkspaceInfo } from "@/components/types";
 
 export interface ShellData {
@@ -38,7 +38,9 @@ export async function loadShell(slug: string, userId: string): Promise<ShellData
   const permIds = new Set(
     (await prisma.pagePermission.findMany({ where: { userId } })).map((p) => p.pageId)
   );
-  const visible = filterVisiblePages(pages, userId, permIds);
+  const own = filterVisiblePages(pages, userId, permIds);
+  const hidden = await hiddenByAncestors(own.map((p) => p.id), userId);
+  const visible = hidden.size ? own.filter((p) => !hidden.has(p.id)) : own;
 
   return {
     user: { id: user.id, email: user.email, name: user.name, avatarUrl: user.avatarUrl },

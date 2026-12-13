@@ -1,7 +1,7 @@
 import { prisma } from "./db";
 import { plainText } from "./plain-text";
 import { HttpError } from "./http";
-import { canWritePage, filterVisiblePages } from "./perm";
+import { canWritePage, filterVisiblePages, hiddenByAncestors } from "./perm";
 
 /**
  * Servizio condiviso tra REST (`/api/*`) e MCP: tutte le operazioni che devono
@@ -127,7 +127,9 @@ export async function nextRowId(databaseId: string): Promise<number> {
 /** Pagine visibili all'utente (stessa regola per REST e MCP). */
 export async function visibleTo<T extends { id: string; visibility: string; createdBy: string }>(pages: T[], userId: string) {
   const permIds = new Set((await prisma.pagePermission.findMany({ where: { userId } })).map((p) => p.pageId));
-  return filterVisiblePages(pages, userId, permIds);
+  const own = filterVisiblePages(pages, userId, permIds);
+  const hidden = await hiddenByAncestors(own.map((p) => p.id), userId);
+  return hidden.size ? own.filter((p) => !hidden.has(p.id)) : own;
 }
 
 export type NewPage = {

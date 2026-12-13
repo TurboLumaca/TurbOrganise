@@ -10,6 +10,10 @@ export type UserRef = { id: string };
  * - WORKSPACE:  visibile a tutti i membri del workspace.
  */
 export async function canReadPage(pageId: string, user: UserRef): Promise<boolean> {
+  return (await canReadOwn(pageId, user)) && (await ancestorsAllow(pageId, user.id));
+}
+
+async function canReadOwn(pageId: string, user: UserRef): Promise<boolean> {
   const page = await prisma.page.findUnique({ where: { id: pageId }, include: { permissions: true } });
   if (!page || page.isArchived) return false;
   if (page.createdBy === user.id) return true;
@@ -24,6 +28,10 @@ export async function canReadPage(pageId: string, user: UserRef): Promise<boolea
 }
 
 export async function canWritePage(pageId: string, user: UserRef): Promise<boolean> {
+  return (await canWriteOwn(pageId, user)) && (await ancestorsAllow(pageId, user.id));
+}
+
+async function canWriteOwn(pageId: string, user: UserRef): Promise<boolean> {
   const page = await prisma.page.findUnique({ where: { id: pageId }, include: { permissions: true } });
   if (!page || page.isArchived) return false;
   if (page.createdBy === user.id) return true;
@@ -54,6 +62,7 @@ export async function canWriteMany(pageIds: string[], user: UserRef): Promise<bo
   if (pageIds.length === 0) return true;
   const pages = await prisma.page.findMany({ where: { id: { in: pageIds } }, include: { permissions: true } });
   if (pages.length !== new Set(pageIds).size) return false;
+  if ((await hiddenByAncestors(pageIds, user.id)).size > 0) return false;
   const wsIds = [...new Set(pages.map((p) => p.workspaceId))];
   const members = new Set(
     (await prisma.workspaceMember.findMany({ where: { userId: user.id, workspaceId: { in: wsIds } } })).map((m) => m.workspaceId)
@@ -65,4 +74,50 @@ export async function canWriteMany(pageIds: string[], user: UserRef): Promise<bo
     if (p.visibility === "RESTRICTED") return p.permissions.some((x) => x.userId === user.id && x.accessLevel === "EDITOR");
     return members.has(p.workspaceId);
   });
+}
+
+type Node = { id: string; parentId: string | null; visibility: string; createdBy: string };
+
+/** Regola propria di una pagina (senza guardare i genitori). La membership del workspace è verificata altrove. */
+function ownRule(n: Node, userId: string, permIds: Set<string>) {
+  if (n.createdBy === userId) return true;
+  if (n.visibility === "PRIVATE") return false;
+  if (n.visibility === "RESTRICTED") return permIds.has(n.id);
+  return true;
+}
+
+/**
+ * Ereditarietà: una pagina è visibile solo se lo sono anche tutti i suoi genitori
+ * (una figlia WORKSPACE sotto una PRIVATE di un altro utente resta nascosta).
+ * Restituisce gli id, tra quelli dati, nascosti da un antenato.
+ */
+export async function hiddenByAncestors(ids: string[], userId: string): Promise<Set<string>> {
+  const hidden = new Set<string>();
+  if (ids.length === 0) return hidden;
+  const ws = await prisma.page.findMany({ where: { id: { in: ids } }, select: { workspaceId: true }, distinct: ["workspaceId"] });
+  const nodes = await prisma.page.findMany({
+    where: { workspaceId: { in: ws.map((w) => w.workspaceId) } },
+    select: { id: true, parentId: true, visibility: true, createdBy: true },
+  });
+  const permIds = new Set((await prisma.pagePermission.findMany({ where: { userId } })).map((p) => p.pageId));
+  const byId = new Map(nodes.map((n) => [n.id, n]));
+  const memo = new Map<string, boolean>(); // true = bloccata da sé o da un antenato
+  const blocked = (id: string, depth = 0): boolean => {
+    const known = memo.get(id);
+    if (known !== undefined) return known;
+    const n = byId.get(id);
+    if (!n || depth > 100) return false;
+    const r = !ownRule(n, userId, permIds) || (n.parentId ? blocked(n.parentId, depth + 1) : false);
+    memo.set(id, r);
+    return r;
+  };
+  for (const id of ids) {
+    const n = byId.get(id);
+    if (n?.parentId && blocked(n.parentId)) hidden.add(id);
+  }
+  return hidden;
+}
+
+async function ancestorsAllow(pageId: string, userId: string) {
+  return !(await hiddenByAncestors([pageId], userId)).has(pageId);
 }

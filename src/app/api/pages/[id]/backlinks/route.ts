@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { getCurrentUser } from "@/lib/auth";
-import { canReadPage, filterVisiblePages } from "@/lib/perm";
+import { canReadPage, filterVisiblePages, hiddenByAncestors } from "@/lib/perm";
 
 /** Cerca riferimenti alla pagina nel JSON dei blocchi (link [[ ]], blocco «Pagina», menzioni di pagina). */
 function references(content: string | null, id: string) {
@@ -34,6 +34,8 @@ export async function GET(_req: NextRequest, ctx: { params: Promise<{ id: string
     select: { id: true, title: true, icon: true, content: true, visibility: true, createdBy: true },
   });
   const permIds = new Set((await prisma.pagePermission.findMany({ where: { userId: user.id } })).map((p) => p.pageId));
-  const visible = filterVisiblePages(candidates, user.id, permIds).filter((p) => references(p.content, id));
+  const own = filterVisiblePages(candidates, user.id, permIds);
+  const hidden = await hiddenByAncestors(own.map((p) => p.id), user.id);
+  const visible = own.filter((p) => !hidden.has(p.id) && references(p.content, id));
   return NextResponse.json(visible.map((p) => ({ id: p.id, title: p.title || "Senza titolo", icon: p.icon })));
 }

@@ -158,6 +158,19 @@ test("Pagine: CRUD, locking e privacy", async (t) => {
     assert.equal(g.data.visibility, "PRIVATE");
   });
 
+  await t.test("ereditarietà: figlia WORKSPACE sotto una pagina privata resta nascosta all'altro utente", async () => {
+    const c = await call("/api/pages", { method: "POST", jar: A.jar, body: { workspace_id: wsA.id, parent_id: privatePage, title: `Figlia ${stamp}` } });
+    assert.equal(c.status, 200);
+    const v = await call(`/api/pages/${c.data.id}`, { method: "PATCH", jar: A.jar, body: { visibility: "WORKSPACE" } });
+    assert.equal(v.status, 200);
+    const g = await call(`/api/pages/${c.data.id}`, { jar: B.jar });
+    assert.ok(g.status === 403 || g.status === 404, "GET figlia negato a B");
+    const list = await call(`/api/pages?workspace_id=${wsA.id}`, { jar: B.jar });
+    assert.ok(list.status !== 200 || !list.data.some((p) => p.id === c.data.id), "lista di B esclude la figlia");
+    const ga = await call(`/api/pages/${c.data.id}`, { jar: A.jar });
+    assert.equal(ga.status, 200);
+  });
+
   await t.test("privacy: l'altro utente NON vede la pagina privata (GET negato, lista/search senza)", async () => {
     const g = await call(`/api/pages/${privatePage}`, { jar: B.jar });
     assert.ok(g.status === 403 || g.status === 404, "GET negato a B");
