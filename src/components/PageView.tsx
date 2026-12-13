@@ -5,11 +5,13 @@ import { Download, FolderInput, Link2, MessageSquare, TriangleAlert, Undo2, X } 
 import Editor from "./Editor";
 import DatabaseView from "./DatabaseView";
 import { usePages } from "./PagesContext";
-import { api, ApiError, DbColumn, EditorBlockT, PageNode } from "./types";
+import { api, DbColumn, EditorBlockT, PageNode } from "./types";
 import { InputDialog } from "./dialogs";
 import PageCover from "./PageCover";
 import Backlinks from "./Backlinks";
 import VersionCompare from "./VersionCompare";
+import { usePageAutosave } from "./usePageAutosave";
+import { VersionsPanel, SharePanel, type VersionT } from "./PageSidePanels";
 import CommentsPanel, { type CommentTarget } from "./CommentsPanel";
 import { exportPage } from "./editor/exporter";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "./ui/dropdown-menu";
@@ -36,7 +38,6 @@ export interface PageData {
   publicToken?: string | null;
 }
 
-interface VersionT { id: string; versionNumber: number; savedBy: string; createdAt: string }
 
 const VIS_LABEL = {
   PRIVATE: "Privata",
@@ -65,10 +66,7 @@ export default function PageView({ pageId, onChanged, onNavigate }: { pageId: st
   const [title, setTitle] = useState("");
   const [icon, setIcon] = useState("");
   const [blocks, setBlocks] = useState<EditorBlockT[]>([]);
-  const [conflictInfo, setConflictInfo] = useState<{ version: number } | null>(null);
-  const [saveState, setSaveState] = useState<"saved" | "dirty" | "saving" | "error">("saved");
   const [editorNonce, setEditorNonce] = useState(0);
-  const [savedAt, setSavedAt] = useState<Date | null>(null);
   const [panel, setPanel] = useState<"comments" | "versions" | "share" | null>(null);
   const [commentTarget, setCommentTarget] = useState<CommentTarget>(null);
   const [compareFrom, setCompareFrom] = useState<string | null>(null);
@@ -78,15 +76,12 @@ export default function PageView({ pageId, onChanged, onNavigate }: { pageId: st
   const [moveOptions, setMoveOptions] = useState<{ value: string; label: string }[]>([]);
   const [copied, setCopied] = useState(false);
 
-  const versionRef = useRef(1);
-  const pendingRef = useRef<EditorBlockT[] | null>(null);
-  const baseRef = useRef<EditorBlockT[]>([]);
-  const retryRef = useRef(0);
-  const retryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const titleRef = useRef<HTMLInputElement>(null);
   const titleArmed = useRef(true);
-  const lastSnap = useRef("");
+
+  const { saveState, savedAt, conflictInfo, versionRef, pendingRef, save, onEditorChange, resetTo } = usePageAutosave({
+    pageId, setPage, setBlocks, setEditorNonce,
+  });
 
   const load = useCallback(async () => {
     try {
@@ -95,18 +90,13 @@ export default function PageView({ pageId, onChanged, onNavigate }: { pageId: st
       setTitle(p.title);
       setIcon(p.icon || "");
       setBlocks(p.content);
-      versionRef.current = p.version;
-      lastSnap.current = JSON.stringify(p.content || []);
+      resetTo(p);
       titleArmed.current = !p.title || p.title === "Senza titolo";
       setEditorNonce((n) => n + 1);
-      baseRef.current = p.content || [];
-      pendingRef.current = null;
-      setConflictInfo(null);
-      setSaveState("saved");
     } catch (e) {
       setError((e as Error).message);
     }
-  }, [pageId]);
+  }, [pageId, resetTo]);
 
   useEffect(() => { load(); }, [load]);
   useEffect(() => { setPanel(null); }, [pageId]);
@@ -125,94 +115,6 @@ export default function PageView({ pageId, onChanged, onNavigate }: { pageId: st
       api<{ id: string; name: string; email: string }[]>(`/api/users?workspace_id=${page.workspaceId}`).then(setMemberList).catch(() => setMemberList([]));
     }
   }, [panel, loadVersions, page]);
-
-  /**
-   * Salvataggio del contenuto con blocco ottimistico. Su 409 non si sovrascrive mai in automatico:
-   * se l'altra modifica era solo un'aggiunta in fondo (per es. da Claude via MCP) le due si uniscono,
-   * altrimenti compare un avviso con «Ricarica» o «Sovrascrivi». Gli errori di rete si ritentano.
-   */
-  const save = useCallback(async (newBlocks: EditorBlockT[], opts: { force?: boolean; depth?: number } = {}): Promise<void> => {
-    pendingRef.current = newBlocks;
-    setSaveState("saving");
-    const body: Record<string, unknown> = { content: newBlocks };
-    if (opts.force) body.force = true; else body.expectedVersion = versionRef.current;
-    try {
-      const r = await api<{ version: number; updatedAt: string }>(`/api/pages/${pageId}`, { method: "PATCH", body: JSON.stringify(body) });
-      versionRef.current = r.version;
-      baseRef.current = newBlocks;
-      if (pendingRef.current === newBlocks) pendingRef.current = null;
-      retryRef.current = 0;
-      setSavedAt(new Date(r.updatedAt));
-      setPage((prev) => (prev ? { ...prev, version: r.version, updatedAt: r.updatedAt } : prev));
-      setConflictInfo(null);
-      setSaveState("saved");
-    } catch (e) {
-      if (e instanceof ApiError && e.status === 409) {
-        const cur = ((e.body.current as { content?: EditorBlockT[] } | undefined)?.content || []) as EditorBlockT[];
-        const curVersion = Number(e.body.currentVersion) || versionRef.current;
-        const base = baseRef.current;
-        const onlyAppended = cur.length >= base.length && JSON.stringify(cur.slice(0, base.length)) === JSON.stringify(base);
-        if (onlyAppended && (opts.depth ?? 0) < 3) {
-          const extra = cur.slice(base.length);
-          const merged = [...newBlocks, ...extra];
-          versionRef.current = curVersion;
-          baseRef.current = cur;
-          if (extra.length > 0) {
-            // l'editor riparte dal contenuto unito
-            lastSnap.current = JSON.stringify(merged);
-            setBlocks(merged);
-            setEditorNonce((n) => n + 1);
-          }
-          return save(merged, { depth: (opts.depth ?? 0) + 1 });
-        }
-        setConflictInfo({ version: curVersion });
-        setSaveState("error");
-        return;
-      }
-      // rete o server: si ritenta con attesa crescente, senza mai perdere il testo in memoria
-      setSaveState("error");
-      const wait = Math.min(30_000, 2000 * 2 ** retryRef.current++);
-      if (retryTimerRef.current) clearTimeout(retryTimerRef.current);
-      retryTimerRef.current = setTimeout(() => { if (pendingRef.current) void save(pendingRef.current); }, wait);
-    }
-  }, [pageId]);
-
-  const onEditorChange = (newBlocks: EditorBlockT[]) => {
-    const snap = JSON.stringify(newBlocks);
-    if (snap === lastSnap.current) return;
-    lastSnap.current = snap;
-    setBlocks(newBlocks);
-    pendingRef.current = newBlocks;
-    setSaveState((s) => (s === "error" ? s : "dirty"));
-    if (timerRef.current) clearTimeout(timerRef.current);
-    timerRef.current = setTimeout(() => { timerRef.current = null; void save(newBlocks); }, 800);
-  };
-
-  /** Prima di chiudere o cambiare pagina: invia subito le modifiche non ancora salvate. */
-  useEffect(() => {
-    const flush = () => {
-      if (timerRef.current) { clearTimeout(timerRef.current); timerRef.current = null; }
-      if (!pendingRef.current) return;
-      void fetch(`/api/pages/${pageId}`, {
-        method: "PATCH",
-        keepalive: true,
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ content: pendingRef.current, expectedVersion: versionRef.current }),
-      }).catch(() => {});
-      pendingRef.current = null;
-    };
-    const warn = (ev: BeforeUnloadEvent) => {
-      if (pendingRef.current) { ev.preventDefault(); ev.returnValue = ""; }
-    };
-    window.addEventListener("beforeunload", warn);
-    window.addEventListener("pagehide", flush);
-    return () => {
-      window.removeEventListener("beforeunload", warn);
-      window.removeEventListener("pagehide", flush);
-      if (retryTimerRef.current) clearTimeout(retryTimerRef.current);
-      flush();
-    };
-  }, [pageId]);
 
   /** PATCH dei campi che non confliggono col contenuto (titolo, icona, visibilità, posizione…): niente force. */
   const patchPage = async (data: Record<string, unknown>, refreshList = true) => {
@@ -492,93 +394,11 @@ export default function PageView({ pageId, onChanged, onNavigate }: { pageId: st
           )}
 
           {panel === "versions" && (
-            <div className="space-y-2">
-              {versions.map((v) => (
-                <div key={v.id} className="neu-raised flex items-center justify-between p-2.5 text-sm">
-                  <div>
-                    <p className="jv-num font-semibold">v{v.versionNumber}</p>
-                    <p className="jv-num text-[11px] text-app-text3">{v.savedBy}, {new Date(v.createdAt).toLocaleString("it-IT")}</p>
-                  </div>
-                  <div className="flex gap-1">
-                    <button onClick={() => setCompareFrom(v.id)} className="neu-btn px-2 py-1.5 text-xs text-app-text2" data-testid="version-compare-btn" title="Confronta con la versione attuale">
-                      Confronta
-                    </button>
-                    {page.canWrite && (
-                      <button onClick={() => restoreVersion(v.id)} className="neu-btn px-2 py-1.5 text-xs text-app-text2">
-                        Ripristina
-                      </button>
-                    )}
-                  </div>
-                </div>
-              ))}
-              {versions.length === 0 && (
-                <p className="text-xs leading-relaxed text-app-text3">Le versioni vengono salvate a ogni modifica del contenuto.</p>
-              )}
-            </div>
+            <VersionsPanel versions={versions} canWrite={page.canWrite} onCompare={setCompareFrom} onRestore={restoreVersion} />
           )}
 
           {panel === "share" && (
-            <div className="space-y-3">
-              <p className="text-xs text-app-text2">
-                Visibilità attuale: <b className="text-app-text">{VIS_LABEL[page.visibility]}</b>
-              </p>
-              {page.visibility === "RESTRICTED" && (
-                <div className="space-y-2">
-                  <p className="jv-label text-xs">Utenti invitati</p>
-                  {page.permissions.map((p) => (
-                    <div key={p.userId} className="neu-raised flex items-center justify-between p-2 text-sm">
-                      <span className="truncate">
-                        {p.name} <span className="text-[10px] text-app-text3">{p.accessLevel.toLowerCase()}</span>
-                      </span>
-                      {page.canWrite && (
-                        <button
-                          onClick={async () => { await fetch(`/api/pages/${pageId}/permissions?user_id=${p.userId}`, { method: "DELETE" }); await load(); }}
-                          className="text-xs text-app-danger hover:underline"
-                        >
-                          Revoca
-                        </button>
-                      )}
-                    </div>
-                  ))}
-                  <ShareForm members={memberList} pageId={pageId} onDone={load} canWrite={page.canWrite} />
-                </div>
-              )}
-              {page.visibility === "PRIVATE" && (
-                <p className="text-xs leading-relaxed text-app-text2">
-                  Questa pagina è visibile solo a te. Per condividerla con persone specifiche passa a &quot;Condivisa selettivamente&quot; e invita gli utenti.
-                </p>
-              )}
-              {page.visibility === "WORKSPACE" && (
-                <p className="text-xs leading-relaxed text-app-text2">
-                  Tutti i membri del workspace possono vedere questa pagina.
-                </p>
-              )}
-              <div className="space-y-2 border-t border-app-border pt-3">
-                <p className="jv-label text-xs">Link pubblico</p>
-                <p className="text-xs leading-relaxed text-app-text2">
-                  Chiunque abbia il link può leggere la pagina, senza account. Non può modificarla.
-                </p>
-                {page.canWrite && (
-                  <button type="button" onClick={togglePublic} className="neu-btn w-full py-2 text-xs">
-                    {page.publicToken ? "Disattiva link pubblico" : "Attiva link pubblico"}
-                  </button>
-                )}
-                {page.publicToken && (
-                  <>
-                    <input
-                      readOnly
-                      value={`${typeof location !== "undefined" ? location.origin : ""}/p/${page.publicToken}`}
-                      aria-label="Link pubblico"
-                      className="w-full p-2 text-[11px] outline-none"
-                      onFocus={(e) => e.currentTarget.select()}
-                    />
-                    <button type="button" onClick={copyPublic} className="neu-btn jv-btn-primary w-full py-2 text-xs">
-                      {copied ? "Link copiato" : "Copia link"}
-                    </button>
-                  </>
-                )}
-              </div>
-            </div>
+            <SharePanel page={page} members={memberList} copied={copied} onReload={load} onTogglePublic={togglePublic} onCopyPublic={copyPublic} />
           )}
         </aside>
       )}
@@ -594,36 +414,6 @@ export default function PageView({ pageId, onChanged, onNavigate }: { pageId: st
       {compareFrom && (
         <VersionCompare pageId={pageId} versions={versions} initialA={compareFrom} onClose={() => setCompareFrom(null)} />
       )}
-    </div>
-  );
-}
-
-function ShareForm({ members, pageId, onDone, canWrite }: { members: { id: string; name: string; email: string }[]; pageId: string; onDone: () => void; canWrite: boolean }) {
-  const [email, setEmail] = useState("");
-  const [level, setLevel] = useState("EDITOR");
-  if (!canWrite) return null;
-  return (
-    <div className="space-y-2 pt-2">
-      <label className="jv-label text-xs" htmlFor="share-email">Invita per email</label>
-      <select id="share-email" value={email} onChange={(e) => setEmail(e.target.value)} className="w-full p-2 text-xs outline-none">
-        <option value="">Scegli un membro</option>
-        {members.map((m) => <option key={m.id} value={m.email}>{m.email}</option>)}
-      </select>
-      <select value={level} onChange={(e) => setLevel(e.target.value)} aria-label="Livello di accesso" className="w-full p-2 text-xs outline-none">
-        <option value="EDITOR">Editor, può modificare</option>
-        <option value="VIEWER">Viewer, sola lettura</option>
-      </select>
-      <button
-        onClick={async () => {
-          if (!email) return;
-          await api(`/api/pages/${pageId}/permissions`, { method: "POST", body: JSON.stringify({ email, accessLevel: level }) });
-          setEmail("");
-          onDone();
-        }}
-        className="neu-btn jv-btn-primary w-full py-2 text-xs"
-      >
-        Condividi
-      </button>
     </div>
   );
 }

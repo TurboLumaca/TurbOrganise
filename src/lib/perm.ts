@@ -121,3 +121,9 @@ export async function hiddenByAncestors(ids: string[], userId: string): Promise<
 async function ancestorsAllow(pageId: string, userId: string) {
   return !(await hiddenByAncestors([pageId], userId)).has(pageId);
 }
+
+/** Lettura e scrittura in un colpo solo (una sola lettura della pagina e degli antenati). */
+export async function pageAccess(pageId: string, user: UserRef): Promise<{ read: boolean; write: boolean }> {
+  if (!(await canReadOwn(pageId, user)) || !(await ancestorsAllow(pageId, user.id))) return { read: false, write: false };
+  return { read: true, write: await canWriteOwn(pageId, user) };
+}

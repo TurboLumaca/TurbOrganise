@@ -5,7 +5,7 @@ import { randomBytes } from "node:crypto";
 import { prisma } from "@/lib/db";
 import { getCurrentUser } from "@/lib/auth";
 import { duplicateName } from "@/lib/db-schema";
-import { canReadPage, canWritePage } from "@/lib/perm";
+import { canWritePage, pageAccess } from "@/lib/perm";
 import { ConflictError, archiveTree, snapshotVersion, updatePageLocked } from "@/lib/pages";
 import { purgeOrphanFiles } from "@/lib/files";
 
@@ -26,9 +26,10 @@ export async function GET(_req: NextRequest, ctx: Ctx) {
     },
   });
   if (!page) return NextResponse.json({ error: "Pagina non trovata" }, { status: 404 });
-  if (!(await canReadPage(id, user))) return NextResponse.json({ error: "Accesso negato" }, { status: 403 });
-  const canWrite = await canWritePage(id, user);
-  const publicToken = canWrite ? await readPublicToken(id) : null;
+  const access = await pageAccess(id, user);
+  if (!access.read) return NextResponse.json({ error: "Accesso negato" }, { status: 403 });
+  const canWrite = access.write;
+  const publicToken = canWrite ? page.publicToken : null;
   return NextResponse.json({
     id: page.id,
     workspaceId: page.workspaceId,
@@ -167,25 +168,22 @@ export const PATCH = route(async (req: NextRequest, ctx: Ctx) => {
   // file non più citati da nessuna parte: si liberano (limite del piano gratuito di Neon)
   if (contentChanged || properties !== undefined || propsPatch || coverUrl !== undefined) await purgeOrphanFiles(id).catch(() => 0);
 
+  let publicToken = updated.publicToken;
   if (body.publicShare === true) {
-    const token = randomBytes(16).toString("hex");
-    await prisma.page.update({ where: { id }, data: { publicToken: token } });
+    publicToken = randomBytes(16).toString("hex");
+    await prisma.page.update({ where: { id }, data: { publicToken } });
   } else if (body.publicShare === false) {
-    await prisma.page.update({ where: { id }, data: { publicToken: null } });
+    publicToken = null;
+    await prisma.page.update({ where: { id }, data: { publicToken } });
   }
 
   return NextResponse.json({
     id: updated.id,
     version: updated.version,
     updatedAt: updated.updatedAt,
-    publicToken: await readPublicToken(id),
+    publicToken,
   });
 });
-
-async function readPublicToken(id: string): Promise<string | null> {
-  const row = await prisma.page.findUnique({ where: { id }, select: { publicToken: true } });
-  return row?.publicToken ?? null;
-}
 
 /** DELETE: soft-delete -> Cestino (§3.4) */
 export async function DELETE(_req: NextRequest, ctx: Ctx) {

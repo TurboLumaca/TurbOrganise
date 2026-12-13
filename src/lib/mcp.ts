@@ -186,200 +186,206 @@ function stripInternal(props: Record<string, unknown> | null) {
   return rest;
 }
 
-export async function executeTool(
-  name: string,
-  args: Record<string, any>, // eslint-disable-line @typescript-eslint/no-explicit-any
-  user: McpUser,
-  baseUrl = ""
-): Promise<unknown> {
-  switch (name) {
-    case "list_workspaces": {
-      const memberships = await prisma.workspaceMember.findMany({ where: { userId: user.id }, include: { workspace: true } });
-      return memberships.map((m) => ({ id: m.workspace.id, name: m.workspace.name, slug: m.workspace.slug, role: m.role }));
-    }
+type Args = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
 
-    case "search_pages": {
-      const ws = await resolveWorkspace(args.workspace_id, user.id);
-      const q = String(args.query ?? "").trim();
-      const limit = Math.min(Math.max(Number(args.limit) || 25, 1), 100);
-      const pages = await searchPages({ workspaceIds: [ws.id], userId: user.id, q, limit });
-      return pages.map((p) => ({
-        id: p.id,
-        title: p.title,
-        icon: p.icon,
-        is_database: p.isDatabase,
-        visibility: p.visibility,
-        parent_id: p.parentId,
-        updated_at: p.updatedAt,
-        url: `${baseUrl}/w/${ws.slug}?p=${p.id}`,
-      }));
-    }
+async function list_workspaces(_args: Args, user: McpUser): Promise<unknown> {
+  const memberships = await prisma.workspaceMember.findMany({ where: { userId: user.id }, include: { workspace: true } });
+  return memberships.map((m) => ({ id: m.workspace.id, name: m.workspace.name, slug: m.workspace.slug, role: m.role }));
+}
 
-    case "list_databases": {
-      const ws = await resolveWorkspace(args.workspace_id, user.id);
-      const dbs = await prisma.page.findMany({
-        where: { workspaceId: ws.id, isArchived: false, isDatabase: true },
-        orderBy: { updatedAt: "desc" },
-      });
-      return (await visibleTo(dbs, user.id)).map((d) => ({
-        id: d.id,
-        title: d.title,
-        icon: d.icon,
-        columns: parseJson<Col[]>(d.databaseSchema, []).map((c) => ({ name: c.name, type: c.type, options: c.options?.map((o) => o.label) })),
-        url: `${baseUrl}/w/${ws.slug}?p=${d.id}`,
-      }));
-    }
+async function search_pages(args: Args, user: McpUser, baseUrl: string): Promise<unknown> {
+  const ws = await resolveWorkspace(args.workspace_id, user.id);
+  const q = String(args.query ?? "").trim();
+  const limit = Math.min(Math.max(Number(args.limit) || 25, 1), 100);
+  const pages = await searchPages({ workspaceIds: [ws.id], userId: user.id, q, limit });
+  return pages.map((p) => ({
+    id: p.id,
+    title: p.title,
+    icon: p.icon,
+    is_database: p.isDatabase,
+    visibility: p.visibility,
+    parent_id: p.parentId,
+    updated_at: p.updatedAt,
+    url: `${baseUrl}/w/${ws.slug}?p=${p.id}`,
+  }));
+}
 
-    case "get_page": {
-      const page = await prisma.page.findUnique({ where: { id: String(args.page_id) } });
-      if (!page || page.isArchived) throw new Error("Pagina non trovata");
-      if (!(await canReadPage(page.id, user))) throw new Error("Accesso negato alla pagina");
-      const children = await visibleTo(
-        await prisma.page.findMany({ where: { parentId: page.id, isArchived: false }, orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }] }),
-        user.id
-      );
-      const ownCols = page.isDatabase ? parseJson<Col[]>(page.databaseSchema, []) : [];
-      const parentPage = !page.isDatabase && page.parentId ? await prisma.page.findUnique({ where: { id: page.parentId }, select: { isDatabase: true, databaseSchema: true } }) : null;
-      const parentCols = parentPage?.isDatabase ? parseJson<Col[]>(parentPage.databaseSchema, []) : [];
-      return {
-        id: page.id,
-        title: page.title,
-        icon: page.icon,
-        workspace_id: page.workspaceId,
-        parent_id: page.parentId,
-        is_database: page.isDatabase,
-        visibility: page.visibility,
-        version: page.version,
-        url: await pageUrl(page, baseUrl),
-        properties: toNamed(stripInternal(parseJson<Record<string, unknown> | null>(page.properties, null)), parentCols),
-        markdown: blocksToMarkdown(parseJson(page.content, [])),
-        columns: page.isDatabase ? parseJson<Col[]>(page.databaseSchema, []).map((c) => ({ name: c.name, type: c.type, options: c.options?.map((o) => o.label) })) : undefined,
-        subpages: page.isDatabase ? undefined : children.map((c) => ({ id: c.id, title: c.title, is_database: c.isDatabase })),
-        rows: page.isDatabase
-          ? children.map((r) => ({ id: r.id, title: r.title, properties: toNamed(stripInternal(parseJson<Record<string, unknown> | null>(r.properties, null)), ownCols) }))
-          : undefined,
-      };
-    }
+async function list_databases(args: Args, user: McpUser, baseUrl: string): Promise<unknown> {
+  const ws = await resolveWorkspace(args.workspace_id, user.id);
+  const dbs = await prisma.page.findMany({
+    where: { workspaceId: ws.id, isArchived: false, isDatabase: true },
+    orderBy: { updatedAt: "desc" },
+  });
+  return (await visibleTo(dbs, user.id)).map((d) => ({
+    id: d.id,
+    title: d.title,
+    icon: d.icon,
+    columns: parseJson<Col[]>(d.databaseSchema, []).map((c) => ({ name: c.name, type: c.type, options: c.options?.map((o) => o.label) })),
+    url: `${baseUrl}/w/${ws.slug}?p=${d.id}`,
+  }));
+}
 
-    case "create_page": {
-      const ws = await resolveWorkspace(args.workspace_id, user.id);
-      const { parent_id, title, markdown_content, visibility, properties, icon, children } = args;
-      if (visibility !== undefined && !["PRIVATE", "RESTRICTED", "WORKSPACE"].includes(visibility)) throw new Error("visibility non valida");
-      let page;
-      try {
-        page = await createPage(
-          {
-            workspaceId: ws.id,
-            parentId: parent_id ? String(parent_id) : null,
-            createdBy: user.id,
-            title: title ? String(title) : null,
-            icon,
-            content: markdownToBlocks(markdown_content || ""),
-            visibility,
-            properties: properties || {},
-            normalizeProps: (schema, input) => normalizeProps(schema as Col[], input),
-          },
-          user
-        );
-      } catch (e) {
-        if (e instanceof HttpError) throw new Error(e.message);
-        throw e;
-      }
-      let childCount = 0;
-      if (Array.isArray(children)) {
-        for (const ch of children) {
-          await prisma.page.create({
-            data: {
-              workspaceId: ws.id,
-              parentId: page.id,
-              createdBy: user.id,
-              title: ch.title || "Senza titolo",
-              content: JSON.stringify(markdownToBlocks(ch.markdown_content || "")),
-              plainText: plainText(JSON.stringify(markdownToBlocks(ch.markdown_content || ""))),
-              visibility: page.visibility,
-            },
-          });
-          childCount++;
-        }
-      }
-      return { id: page.id, title: page.title, children_created: childCount, url: await pageUrl(page, baseUrl) };
-    }
+async function get_page(args: Args, user: McpUser, baseUrl: string): Promise<unknown> {
+  const page = await prisma.page.findUnique({ where: { id: String(args.page_id) } });
+  if (!page || page.isArchived) throw new Error("Pagina non trovata");
+  if (!(await canReadPage(page.id, user))) throw new Error("Accesso negato alla pagina");
+  const children = await visibleTo(
+    await prisma.page.findMany({ where: { parentId: page.id, isArchived: false }, orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }] }),
+    user.id
+  );
+  const ownCols = page.isDatabase ? parseJson<Col[]>(page.databaseSchema, []) : [];
+  const parentPage = !page.isDatabase && page.parentId ? await prisma.page.findUnique({ where: { id: page.parentId }, select: { isDatabase: true, databaseSchema: true } }) : null;
+  const parentCols = parentPage?.isDatabase ? parseJson<Col[]>(parentPage.databaseSchema, []) : [];
+  return {
+    id: page.id,
+    title: page.title,
+    icon: page.icon,
+    workspace_id: page.workspaceId,
+    parent_id: page.parentId,
+    is_database: page.isDatabase,
+    visibility: page.visibility,
+    version: page.version,
+    url: await pageUrl(page, baseUrl),
+    properties: toNamed(stripInternal(parseJson<Record<string, unknown> | null>(page.properties, null)), parentCols),
+    markdown: blocksToMarkdown(parseJson(page.content, [])),
+    columns: page.isDatabase ? parseJson<Col[]>(page.databaseSchema, []).map((c) => ({ name: c.name, type: c.type, options: c.options?.map((o) => o.label) })) : undefined,
+    subpages: page.isDatabase ? undefined : children.map((c) => ({ id: c.id, title: c.title, is_database: c.isDatabase })),
+    rows: page.isDatabase
+      ? children.map((r) => ({ id: r.id, title: r.title, properties: toNamed(stripInternal(parseJson<Record<string, unknown> | null>(r.properties, null)), ownCols) }))
+      : undefined,
+  };
+}
 
-    case "append_content":
-    case "update_page": {
-      const page = await prisma.page.findUnique({ where: { id: String(args.page_id) } });
-      if (!page || page.isArchived) throw new Error("Pagina non trovata");
-      if (!(await canWritePage(page.id, user))) throw new Error("Accesso negato alla pagina");
-      const data: Record<string, unknown> = {};
-      if (args.title !== undefined) data.title = String(args.title);
-      if (args.icon !== undefined) data.icon = args.icon || null;
-      if (name === "append_content") {
-        if (typeof args.markdown_content !== "string") throw new Error("markdown_content richiesto");
-        data.content = JSON.stringify([...parseJson<unknown[]>(page.content, []), ...markdownToBlocks(args.markdown_content)]);
-      } else if (args.markdown_content !== undefined) {
-        data.content = JSON.stringify(markdownToBlocks(String(args.markdown_content)));
-      }
-      if (args.properties !== undefined) {
-        if (typeof args.properties !== "object" || !args.properties) throw new Error("properties deve essere un oggetto");
-        const parent = page.parentId ? await prisma.page.findUnique({ where: { id: page.parentId } }) : null;
-        const cols = parent?.isDatabase ? parseJson<Col[]>(parent.databaseSchema, []) : null;
-        const incoming = cols ? normalizeProps(cols, args.properties) : (args.properties as Record<string, unknown>);
-        const merged = { ...parseJson<Record<string, unknown>>(page.properties, {}), ...incoming };
-        for (const k of Object.keys(merged)) if (merged[k] === null) delete merged[k];
-        data.properties = JSON.stringify(merged);
-      }
-      let updated;
-      try {
-        // append: il blocco usa sempre la versione letta, così due append concorrenti non si perdono contenuto
-        updated = await updatePageLocked(page.id, data, args.expected_version ?? (name === "append_content" ? page.version : undefined));
-      } catch (e) {
-        if (e instanceof ConflictError) throw new Error(`Conflitto di versione: attesa ${args.expected_version}, attuale ${e.currentVersion}. Rileggi la pagina con get_page.`);
-        throw e;
-      }
-      if (typeof data.content === "string") await snapshotVersion(page.id, data.content, updated.properties, user.id);
-      return { id: updated.id, title: updated.title, version: updated.version, updated_at: updated.updatedAt, url: await pageUrl(updated, baseUrl) };
-    }
-
-    case "create_database": {
-      const ws = await resolveWorkspace(args.workspace_id, user.id);
-      const { parent_id, title, schema } = args;
-      if (!title) throw new Error("title richiesto");
-      if (!Array.isArray(schema)) throw new Error("schema richiesto (elenco di colonne)");
-      if (parent_id) {
-        const parent = await prisma.page.findUnique({ where: { id: String(parent_id) } });
-        if (!parent || parent.workspaceId !== ws.id || parent.isArchived) throw new Error("Pagina padre non valida");
-        if (!(await canWritePage(parent.id, user))) throw new Error("Accesso negato alla pagina padre");
-      }
-      const stamp = Date.now().toString(36);
-      const cols: Col[] = schema.map((c: any, i: number) => { // eslint-disable-line @typescript-eslint/no-explicit-any
-        if (!c?.name || !COLUMN_TYPES.includes(c.type)) throw new Error(`Colonna ${i + 1} non valida: tipi ammessi ${COLUMN_TYPES.join(", ")}`);
-        const needsOptions = ["select", "multiselect", "status"].includes(c.type);
-        return {
-          id: `col_${stamp}${i}`,
-          name: String(c.name),
-          type: c.type,
-          ...(needsOptions
-            ? { options: (Array.isArray(c.options) ? c.options : []).map((o: string, j: number) => ({ label: String(o), color: COLORS[j % COLORS.length] })) }
-            : {}),
-        };
-      });
-      const db = await prisma.page.create({
+async function create_page(args: Args, user: McpUser, baseUrl: string): Promise<unknown> {
+  const ws = await resolveWorkspace(args.workspace_id, user.id);
+  const { parent_id, title, markdown_content, visibility, properties, icon, children } = args;
+  if (visibility !== undefined && !["PRIVATE", "RESTRICTED", "WORKSPACE"].includes(visibility)) throw new Error("visibility non valida");
+  let page;
+  try {
+    page = await createPage(
+      {
+        workspaceId: ws.id,
+        parentId: parent_id ? String(parent_id) : null,
+        createdBy: user.id,
+        title: title ? String(title) : null,
+        icon,
+        content: markdownToBlocks(markdown_content || ""),
+        visibility,
+        properties: properties || {},
+        normalizeProps: (schema, input) => normalizeProps(schema as Col[], input),
+      },
+      user
+    );
+  } catch (e) {
+    if (e instanceof HttpError) throw new Error(e.message);
+    throw e;
+  }
+  let childCount = 0;
+  if (Array.isArray(children)) {
+    for (const ch of children) {
+      await prisma.page.create({
         data: {
           workspaceId: ws.id,
-          parentId: parent_id || null,
+          parentId: page.id,
           createdBy: user.id,
-          title: String(title),
-          icon: "🗄️",
-          isDatabase: true,
-          databaseSchema: JSON.stringify(cols),
-          visibility: "WORKSPACE",
-          content: JSON.stringify([]),
+          title: ch.title || "Senza titolo",
+          content: JSON.stringify(markdownToBlocks(ch.markdown_content || "")),
+          plainText: plainText(JSON.stringify(markdownToBlocks(ch.markdown_content || ""))),
+          visibility: page.visibility,
         },
       });
-      return { id: db.id, title: db.title, columns: cols.map((c) => ({ name: c.name, type: c.type })), url: await pageUrl(db, baseUrl) };
+      childCount++;
     }
-
-    default:
-      throw new Error(`Tool sconosciuto: ${name}`);
   }
+  return { id: page.id, title: page.title, children_created: childCount, url: await pageUrl(page, baseUrl) };
+}
+
+async function writePage(name: "append_content" | "update_page", args: Args, user: McpUser, baseUrl: string): Promise<unknown> {
+  const page = await prisma.page.findUnique({ where: { id: String(args.page_id) } });
+  if (!page || page.isArchived) throw new Error("Pagina non trovata");
+  if (!(await canWritePage(page.id, user))) throw new Error("Accesso negato alla pagina");
+  const data: Record<string, unknown> = {};
+  if (args.title !== undefined) data.title = String(args.title);
+  if (args.icon !== undefined) data.icon = args.icon || null;
+  if (name === "append_content") {
+    if (typeof args.markdown_content !== "string") throw new Error("markdown_content richiesto");
+    data.content = JSON.stringify([...parseJson<unknown[]>(page.content, []), ...markdownToBlocks(args.markdown_content)]);
+  } else if (args.markdown_content !== undefined) {
+    data.content = JSON.stringify(markdownToBlocks(String(args.markdown_content)));
+  }
+  if (args.properties !== undefined) {
+    if (typeof args.properties !== "object" || !args.properties) throw new Error("properties deve essere un oggetto");
+    const parent = page.parentId ? await prisma.page.findUnique({ where: { id: page.parentId } }) : null;
+    const cols = parent?.isDatabase ? parseJson<Col[]>(parent.databaseSchema, []) : null;
+    const incoming = cols ? normalizeProps(cols, args.properties) : (args.properties as Record<string, unknown>);
+    const merged = { ...parseJson<Record<string, unknown>>(page.properties, {}), ...incoming };
+    for (const k of Object.keys(merged)) if (merged[k] === null) delete merged[k];
+    data.properties = JSON.stringify(merged);
+  }
+  let updated;
+  try {
+    // append: il blocco usa sempre la versione letta, così due append concorrenti non si perdono contenuto
+    updated = await updatePageLocked(page.id, data, args.expected_version ?? (name === "append_content" ? page.version : undefined));
+  } catch (e) {
+    if (e instanceof ConflictError) throw new Error(`Conflitto di versione: attesa ${args.expected_version}, attuale ${e.currentVersion}. Rileggi la pagina con get_page.`);
+    throw e;
+  }
+  if (typeof data.content === "string") await snapshotVersion(page.id, data.content, updated.properties, user.id);
+  return { id: updated.id, title: updated.title, version: updated.version, updated_at: updated.updatedAt, url: await pageUrl(updated, baseUrl) };
+}
+
+async function create_database(args: Args, user: McpUser, baseUrl: string): Promise<unknown> {
+  const ws = await resolveWorkspace(args.workspace_id, user.id);
+  const { parent_id, title, schema } = args;
+  if (!title) throw new Error("title richiesto");
+  if (!Array.isArray(schema)) throw new Error("schema richiesto (elenco di colonne)");
+  if (parent_id) {
+    const parent = await prisma.page.findUnique({ where: { id: String(parent_id) } });
+    if (!parent || parent.workspaceId !== ws.id || parent.isArchived) throw new Error("Pagina padre non valida");
+    if (!(await canWritePage(parent.id, user))) throw new Error("Accesso negato alla pagina padre");
+  }
+  const stamp = Date.now().toString(36);
+  const cols: Col[] = schema.map((c: any, i: number) => { // eslint-disable-line @typescript-eslint/no-explicit-any
+    if (!c?.name || !COLUMN_TYPES.includes(c.type)) throw new Error(`Colonna ${i + 1} non valida: tipi ammessi ${COLUMN_TYPES.join(", ")}`);
+    const needsOptions = ["select", "multiselect", "status"].includes(c.type);
+    return {
+      id: `col_${stamp}${i}`,
+      name: String(c.name),
+      type: c.type,
+      ...(needsOptions
+        ? { options: (Array.isArray(c.options) ? c.options : []).map((o: string, j: number) => ({ label: String(o), color: COLORS[j % COLORS.length] })) }
+        : {}),
+    };
+  });
+  const db = await prisma.page.create({
+    data: {
+      workspaceId: ws.id,
+      parentId: parent_id || null,
+      createdBy: user.id,
+      title: String(title),
+      icon: "🗄️",
+      isDatabase: true,
+      databaseSchema: JSON.stringify(cols),
+      visibility: "WORKSPACE",
+      content: JSON.stringify([]),
+    },
+  });
+  return { id: db.id, title: db.title, columns: cols.map((c) => ({ name: c.name, type: c.type })), url: await pageUrl(db, baseUrl) };
+}
+
+const HANDLERS: Record<string, (args: Args, user: McpUser, baseUrl: string) => Promise<unknown>> = {
+  list_workspaces,
+  search_pages,
+  list_databases,
+  get_page,
+  create_page,
+  append_content: (a, u, b) => writePage("append_content", a, u, b),
+  update_page: (a, u, b) => writePage("update_page", a, u, b),
+  create_database,
+};
+
+export async function executeTool(name: string, args: Args, user: McpUser, baseUrl = ""): Promise<unknown> {
+  const h = Object.prototype.hasOwnProperty.call(HANDLERS, name) ? HANDLERS[name] : null;
+  if (!h) throw new Error(`Tool sconosciuto: ${name}`);
+  return h(args, user, baseUrl);
 }

@@ -9,23 +9,25 @@ import {
   PointerSensor,
   pointerWithin,
   rectIntersection,
-  useDraggable,
-  useDroppable,
   useSensor,
   useSensors,
 } from "@dnd-kit/core";
 import { Bar, BarChart, CartesianGrid, Cell, Legend, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { Settings2, ChevronLeft, ChevronRight, Copy, FileText, GripVertical, Plus, Search, Trash2, X } from "lucide-react";
+import { Settings2, Copy, FileText, GripVertical, Plus, Search, Trash2, X } from "lucide-react";
 import { usePages } from "./PagesContext";
 import { toIds, toNamed } from "@/lib/db-schema";
 import { api, DbColumn, propsDiff } from "./types";
 import type { PageData } from "./PageView";
 import RowPanel from "./RowPanel";
+import PropCell from "./db/PropCell";
+import CalendarView from "./db/CalendarView";
+import { KanbanColumn } from "./db/Kanban";
+import type { RowT } from "./db/rowTypes";
 import { InputDialog } from "./dialogs";
 import TimelineView from "./db/TimelineView";
 import SettingsPanel from "./db/SettingsPanel";
 import ViewTabs, { newViewId, VIEW_TYPES, type DbViewDef, type ViewType } from "./db/ViewTabs";
-import { COMPUTED_TYPES, displayValue, EXTRA_TYPES, ExtraPropEditor, rawValue, TYPE_LABEL, type PropContext } from "./db/props";
+import { displayValue, rawValue, TYPE_LABEL, type PropContext } from "./db/props";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -34,16 +36,6 @@ import {
   DropdownMenuTrigger,
 } from "./ui/dropdown-menu";
 
-interface RowT {
-  id: string;
-  parentId: string;
-  title: string;
-  icon: string | null;
-  properties: Record<string, unknown> | null;
-  updatedAt: string;
-  createdAt?: string;
-  creator?: { name: string } | null;
-}
 
 
 const COLORS = ["#7a0f1a", "#a4525a", "#b4561d", "#62646c", "#b4b8c6", "#8a4a52", "#9a6a30", "#55575e"];
@@ -1015,314 +1007,6 @@ export default function DatabaseView({
         onClose={() => setRenameCol(null)}
         onSubmit={submitRenameColumn}
       />
-    </div>
-  );
-}
-
-/* ---------- Cella proprietà per tipo ---------- */
-function PropCell({
-  col,
-  row,
-  ctx,
-  members,
-  readOnly,
-  onSave,
-}: {
-  col: DbColumn;
-  row: RowT;
-  ctx: PropContext;
-  members: { id: string; name: string }[];
-  readOnly: boolean;
-  onSave: (properties: Record<string, unknown>, extra?: Record<string, unknown>) => void;
-}) {
-  const value = row.properties?.[col.name];
-
-  if (EXTRA_TYPES.has(col.type)) {
-    return (
-      <ExtraPropEditor
-        col={col}
-        row={row}
-        ctx={ctx}
-        readOnly={readOnly || COMPUTED_TYPES.has(col.type)}
-        compact
-        onSave={(v) => onSave({ ...(row.properties || {}), [col.name]: v })}
-      />
-    );
-  }
-
-  if (col.type === "checkbox") {
-    return (
-      <input
-        type="checkbox"
-        checked={Boolean(value)}
-        disabled={readOnly}
-        aria-label={col.name}
-        onChange={(e) => onSave({ ...(row.properties || {}), [col.name]: e.target.checked })}
-      />
-    );
-  }
-
-  if (col.type === "url") {
-    const textVal = value === null || value === undefined ? "" : String(value);
-    return (
-      <input
-        type="url"
-        defaultValue={textVal}
-        disabled={readOnly}
-        placeholder="https://"
-        aria-label={col.name}
-        onBlur={(e) => {
-          if (e.target.value !== textVal) onSave({ ...(row.properties || {}), [col.name]: e.target.value || null });
-        }}
-        className="neu-bare w-full rounded px-1.5 py-1 text-xs outline-none"
-      />
-    );
-  }
-
-  if (col.type === "status" || col.type === "select") {
-    const opt = col.options?.find((o) => o.label === value);
-    return (
-      <select
-        value={(value as string) || ""}
-        disabled={readOnly}
-        onChange={(e) => onSave({ ...(row.properties || {}), [col.name]: e.target.value || null })}
-        className="neu-bare max-w-full cursor-pointer rounded px-1.5 py-1 text-xs outline-none"
-        style={opt ? { color: opt.color, fontWeight: 600 } : { color: "var(--app-text3)" }}
-      >
-        <option value="">—</option>
-        {col.options?.map((o) => (
-          <option key={o.label} value={o.label}>{o.label}</option>
-        ))}
-      </select>
-    );
-  }
-
-  if (col.type === "multiselect") {
-    const selected = Array.isArray(value) ? (value as string[]) : [];
-    // Come Notion: la tabella mostra solo i tag assegnati; l'insieme completo si gestisce dalla scheda della riga
-    const opt = (label: string) => col.options?.find((o) => o.label === label);
-    return (
-      <div className="flex flex-wrap gap-1">
-        {selected.map((s) => {
-          const o = opt(s);
-          if (!o) return <span key={s} className="neu-badge">{s}</span>;
-          return (
-            <button
-              key={s}
-              disabled={readOnly}
-              onClick={() => onSave({ ...(row.properties || {}), [col.name]: selected.filter((x) => x !== s) })}
-              className="rounded-full px-2 py-0.5 text-[11px] font-semibold text-white"
-              style={{ background: o.color }}
-              title="Rimuovi il tag"
-            >
-              {o.label}
-            </button>
-          );
-        })}
-      </div>
-    );
-  }
-
-  if (col.type === "user") {
-    return (
-      <select
-        value={row.properties?.[col.name] === undefined ? "" : String(row.properties[col.name])}
-        disabled={readOnly}
-        onChange={(e) => {
-          const name = e.target.value || null;
-          const member = members.find((m) => m.name === name);
-          // salva il nome nella proprietà e imposta l'assegnatario reale (per l'Hub)
-          onSave({ ...(row.properties || {}), [col.name]: name }, { assigneeId: member?.id || null });
-        }}
-        className="neu-bare w-full cursor-pointer rounded px-1.5 py-1 text-xs outline-none"
-      >
-        <option value="">—</option>
-        {members.map((m) => <option key={m.id} value={m.name}>{m.name}</option>)}
-      </select>
-    );
-  }
-
-  if (col.type === "date") {
-    return (
-      <input
-        type="date"
-        value={(value as string) || ""}
-        disabled={readOnly}
-        onChange={(e) => onSave({ ...(row.properties || {}), [col.name]: e.target.value || null })}
-        className="neu-bare rounded px-1.5 py-1 text-xs outline-none"
-      />
-    );
-  }
-
-  const textVal = value === null || value === undefined ? "" : String(value);
-  return (
-    <input
-      type={col.type === "number" ? "number" : "text"}
-      defaultValue={textVal}
-      disabled={readOnly}
-      onBlur={(e) => {
-        if (e.target.value !== textVal) {
-          const v = col.type === "number" ? (e.target.value === "" ? null : Number(e.target.value)) : e.target.value || null;
-          onSave({ ...(row.properties || {}), [col.name]: v });
-        }
-      }}
-      className="neu-bare w-full rounded px-1.5 py-1 text-xs outline-none jv-num"
-    />
-  );
-}
-
-function CalendarView({
-  rows,
-  dateColumn,
-  cursor,
-  onCursor,
-  onOpen,
-  onAdd,
-}: {
-  rows: RowT[];
-  dateColumn: DbColumn | null;
-  cursor: Date;
-  onCursor: (d: Date) => void;
-  onOpen: (id: string) => void;
-  onAdd?: (iso: string) => void;
-}) {
-  if (!dateColumn) {
-    return (
-      <div className="neu-inset rounded-xl p-6 text-center text-sm text-app-text2">
-        Il calendario usa una proprietà di tipo Data. Aggiungine una con Proprietà, per esempio Scadenza.
-      </div>
-    );
-  }
-  const year = cursor.getFullYear();
-  const month = cursor.getMonth();
-  const first = new Date(year, month, 1);
-  const lead = (first.getDay() + 6) % 7;
-  const days = new Date(year, month + 1, 0).getDate();
-  const cells: (Date | null)[] = Array.from({ length: lead }, () => null);
-  for (let d = 1; d <= days; d++) cells.push(new Date(year, month, d));
-  while (cells.length % 7) cells.push(null);
-  const iso = (d: Date) => {
-    const m = String(d.getMonth() + 1).padStart(2, "0");
-    const day = String(d.getDate()).padStart(2, "0");
-    return `${d.getFullYear()}-${m}-${day}`;
-  };
-  const today = iso(new Date());
-  const byDay = new Map<string, RowT[]>();
-  for (const row of rows) {
-    const raw = String(row.properties?.[dateColumn.name] ?? "");
-    const key = raw.slice(0, 10);
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(key)) continue;
-    const list = byDay.get(key) || [];
-    list.push(row);
-    byDay.set(key, list);
-  }
-  const label = cursor.toLocaleDateString("it-IT", { month: "long", year: "numeric" });
-
-  return (
-    <div data-testid="db-calendar">
-      <div className="mb-3 flex items-center gap-2">
-        <button type="button" className="neu-icon" aria-label="Mese precedente" onClick={() => onCursor(new Date(year, month - 1, 1))}>
-          <ChevronLeft className="size-4" aria-hidden />
-        </button>
-        <p className="min-w-36 text-center text-sm font-semibold capitalize">{label}</p>
-        <button type="button" className="neu-icon" aria-label="Mese successivo" onClick={() => onCursor(new Date(year, month + 1, 1))}>
-          <ChevronRight className="size-4" aria-hidden />
-        </button>
-        <button type="button" className="neu-btn ml-auto px-3 py-1 text-xs text-app-text2" onClick={() => onCursor(new Date())}>
-          Oggi
-        </button>
-      </div>
-      <div className="grid grid-cols-7 gap-1 text-[11px] text-app-text3">
-        {["Lun", "Mar", "Mer", "Gio", "Ven", "Sab", "Dom"].map((d) => (
-          <div key={d} className="px-1 py-1 text-center">{d}</div>
-        ))}
-      </div>
-      <div className="grid grid-cols-7 gap-1">
-        {cells.map((d, i) => {
-          if (!d) return <div key={`e-${i}`} className="min-h-20 rounded-lg" />;
-          const key = iso(d);
-          const items = byDay.get(key) || [];
-          return (
-            <div key={key} className={`min-h-20 rounded-lg p-1 ${key === today ? "neu-inset" : "bg-app-hover/40"}`}>
-              <div className="mb-1 flex items-center justify-between">
-                <span className="jv-num text-[11px] text-app-text2">{d.getDate()}</span>
-                {onAdd && (
-                  <button type="button" aria-label={`Nuova riga il ${key}`} className="text-app-text3 hover:text-app-accent" onClick={() => onAdd(key)}>
-                    <Plus className="size-3" aria-hidden />
-                  </button>
-                )}
-              </div>
-              <div className="space-y-0.5">
-                {items.slice(0, 3).map((r) => (
-                  <button key={r.id} type="button" onClick={() => onOpen(r.id)} className="block w-full truncate rounded px-1 text-left text-[11px] hover:text-app-accent">
-                    {r.icon || ""} {r.title}
-                  </button>
-                ))}
-                {items.length > 3 && <p className="px-1 text-[10px] text-app-text3">+{items.length - 3}</p>}
-              </div>
-            </div>
-          );
-        })}
-      </div>
-    </div>
-  );
-}
-
-/* ---------- Colonna Kanban ---------- */
-function KanbanColumn({
-  label, color, rows, onOpenRow, onAdd,
-}: {
-  label: string;
-  color: string;
-  rows: RowT[];
-  onOpenRow: (id: string) => void;
-  onAdd?: () => void;
-}) {
-  const { setNodeRef, isOver } = useDroppable({ id: label === "Senza stato" ? "__none__" : label });
-  return (
-    <div
-      ref={setNodeRef}
-      className={`w-64 shrink-0 rounded-xl p-2 min-h-32 transition-shadow ${isOver ? "neu-inset" : ""}`}
-    >
-      <div className="flex items-center gap-2 px-1.5 pb-2">
-        <span className="size-2.5 shrink-0 rounded-full" style={{ background: color }} aria-hidden />
-        <span className="truncate text-xs font-semibold text-app-text">{label}</span>
-        <span className="jv-num text-[11px] text-app-text3">{rows.length}</span>
-        {onAdd && (
-          <button onClick={onAdd} className="neu-icon ml-auto flex items-center gap-0.5 px-1 text-xs text-app-text3" title="Nuova riga in questa colonna">
-            <Plus className="size-3" aria-hidden />
-            Nuova
-          </button>
-        )}
-      </div>
-      <div className="space-y-1.5">
-        {rows.map((r) => <KanbanCard key={r.id} row={r} onOpenRow={onOpenRow} />)}
-        {rows.length === 0 && (
-          <p className="py-3 text-center text-[11px] text-app-text3">
-            {onAdd ? "Nessuna riga: aggiungine una." : "Trascina qui una scheda."}
-          </p>
-        )}
-      </div>
-    </div>
-  );
-}
-
-function KanbanCard({ row, onOpenRow }: { row: RowT; onOpenRow: (id: string) => void }) {
-  const { attributes, listeners, setNodeRef, isDragging } = useDraggable({ id: row.id });
-  const drop = useDroppable({ id: `card:${row.id}` });
-  return (
-    <div
-      ref={(el) => { setNodeRef(el); drop.setNodeRef(el); }}
-      data-card-id={row.id}
-      {...listeners}
-      {...attributes}
-      className={`neu-raised cursor-grab px-3 py-2 text-sm active:cursor-grabbing hover:text-app-accent ${isDragging ? "opacity-40" : ""} ${drop.isOver && !isDragging ? "ring-1 ring-app-accent" : ""}`}
-      onClick={() => onOpenRow(row.id)}
-    >
-      <span className="inline-flex items-center gap-1.5">
-        <span className="shrink-0 text-[13px]">{row.icon || <FileText className="inline size-3.5" aria-hidden />}</span>
-        <span className="truncate">{row.title}</span>
-      </span>
     </div>
   );
 }
