@@ -765,14 +765,29 @@ export default function DatabaseView({
 
       {mode === "list" && (
         <ul className="space-y-1" data-testid="db-list">
-          {shownRows.map((r) => (
-            <li key={r.id}>
-              <button type="button" onClick={() => setPeekId(r.id)} className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-sm hover:bg-app-hover">
-                <span>{r.icon || "📄"}</span>
-                <span className="truncate">{r.title}</span>
-              </button>
-            </li>
-          ))}
+          {shownRows.map((r) => {
+            const props = visibleColumns.map((c) => ({ c, v: textOf(c, r) })).filter((p) => p.v && p.v.trim());
+            return (
+              <li key={r.id}>
+                <button type="button" onClick={() => setPeekId(r.id)} className="flex w-full min-w-0 items-center gap-3 rounded-lg px-2 py-1.5 text-left text-sm hover:bg-app-hover" data-testid="db-list-row">
+                  <span className="flex min-w-0 shrink-0 basis-2/5 items-center gap-2 sm:basis-1/3">
+                    <span>{r.icon || "📄"}</span>
+                    <span className="truncate">{r.title}</span>
+                  </span>
+                  {props.length > 0 && (
+                    <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-app-text2" data-testid="db-list-props">
+                      {props.map(({ c, v }) => (
+                        <span key={c.id} className="flex min-w-0 max-w-[16rem] items-baseline gap-1" title={`${c.name}: ${v}`}>
+                          <span className="shrink-0 text-app-text3">{c.name}</span>
+                          <span className="truncate">{v}</span>
+                        </span>
+                      ))}
+                    </span>
+                  )}
+                </button>
+              </li>
+            );
+          })}
         </ul>
       )}
 
