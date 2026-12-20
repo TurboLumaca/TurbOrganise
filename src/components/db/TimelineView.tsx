@@ -41,7 +41,7 @@ export default function TimelineView({
 
   if (dateColumns.length === 0) {
     return (
-      <div className="neu-inset rounded-xl p-6 text-center text-sm text-app-text2">
+      <div className="db-line rounded-lg border border-dashed p-6 text-center text-sm text-app-text2">
         La Timeline usa una proprietà di tipo Data (inizio) e, se vuoi, una seconda (fine). Aggiungile con Proprietà.
       </div>
     );
@@ -84,16 +84,16 @@ export default function TimelineView({
   };
 
   const label = `${from.toLocaleDateString("it-IT", { day: "numeric", month: "short" })} – ${addDays(from, span - 1).toLocaleDateString("it-IT", { day: "numeric", month: "short", year: "numeric" })}`;
-  const sel = "neu-btn px-2 py-1 text-xs";
+  const sel = "neu-bare db-field h-7 text-xs";
   const undated = rows.filter((r) => !parse(r.properties?.[sc]));
 
   return (
     <div data-testid="db-timeline">
       <div className="mb-3 flex flex-wrap items-center gap-2 text-xs text-app-text2">
-        <button type="button" className="neu-icon" aria-label="Indietro" onClick={() => setFrom(addDays(from, -Math.round(span / 3)))}><ChevronLeft className="size-4" aria-hidden /></button>
+        <button type="button" className="db-tool" aria-label="Indietro" onClick={() => setFrom(addDays(from, -Math.round(span / 3)))}><ChevronLeft className="size-4" aria-hidden /></button>
         <span className="min-w-44 text-center text-sm font-semibold">{label}</span>
-        <button type="button" className="neu-icon" aria-label="Avanti" onClick={() => setFrom(addDays(from, Math.round(span / 3)))}><ChevronRight className="size-4" aria-hidden /></button>
-        <button type="button" className={sel} onClick={() => setFrom(addDays(today, -7))}>Oggi</button>
+        <button type="button" className="db-tool" aria-label="Avanti" onClick={() => setFrom(addDays(from, Math.round(span / 3)))}><ChevronRight className="size-4" aria-hidden /></button>
+        <button type="button" className="db-tool px-2" onClick={() => setFrom(addDays(today, -7))}>Oggi</button>
         <select className={sel} value={zoom} onChange={(e) => setZoom(e.target.value as "day" | "week")} aria-label="Scala">
           <option value="day">Giorni</option>
           <option value="week">Settimane</option>
@@ -110,9 +110,9 @@ export default function TimelineView({
           </select>
         </label>
       </div>
-      <div className="overflow-x-auto rounded-xl border border-app-border">
+      <div className="db-line overflow-x-auto rounded-lg border">
         <div style={{ width: 220 + span * cell }} className="relative">
-          <div className="flex border-b border-app-border text-[10px] text-app-text3">
+          <div className="db-line flex border-b text-[10px] text-app-text3">
             <div className="sticky left-0 z-10 w-[220px] shrink-0 bg-app-bg px-2 py-1">Nome</div>
             {days.map((d) => {
               const isMonday = d.getDay() === 1;
@@ -135,7 +135,7 @@ export default function TimelineView({
             const width = Math.max(1, Math.min(offE, span) - Math.max(offS, -1) + 1) * cell;
             const visible = offE >= 0 && offS < span;
             return (
-              <div key={row.id} className="flex h-9 items-center border-b border-app-border/50 hover:bg-app-hover/40">
+              <div key={row.id} className="db-line flex h-9 items-center border-b hover:bg-[var(--db-hover)]">
                 <button type="button" className="sticky left-0 z-10 w-[220px] shrink-0 truncate bg-app-bg px-2 text-left text-sm hover:text-app-accent" onClick={() => onOpen(row.id)}>
                   {row.icon || "📄"} {row.title}
                 </button>

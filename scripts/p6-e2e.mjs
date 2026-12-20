@@ -10,6 +10,14 @@ let failed = 0;
 const check = (n, c, d = "") => { console.log(c ? "OK" : "FAIL", n, c ? "" : d); if (!c) failed++; };
 const browser = await chromium.launch({ headless: true, executablePath: process.env.CHROME_PATH || undefined });
 const page = await browser.newPage({ viewport: { width: 1200, height: 800 } });
+// layout della vista attiva: si sceglie dalle impostazioni della vista (come in Notion)
+const setLayout = async (t) => {
+  if (!(await page.locator('[data-testid="db-settings-panel"]').count())) await page.click('[data-testid="db-settings-btn"]');
+  await page.click(`[data-testid="settings-layout-${t}"]`);
+  await page.click('[aria-label="Chiudi impostazioni"]');
+  await page.locator('[data-testid="db-settings-panel"]').waitFor({ state: "detached" });
+  await page.waitForTimeout(200);
+};
 const api = (path, init) => page.evaluate(async ({ path, init }) => {
   const r = await fetch(path, { headers: { "Content-Type": "application/json" }, ...init });
   return r.json();
@@ -35,7 +43,8 @@ try {
   await mk({ title: "Libro due", parent_id: db.id, properties: { Autore: long } });
 
   await page.goto(`${base}/w/${slug}?p=${db.id}`, { waitUntil: "domcontentloaded" });
-  await page.getByTestId("db-view-list").click();
+  await page.waitForSelector('[data-testid="db-settings-btn"]', { timeout: 20000 });
+  await setLayout("list");
   await page.waitForSelector('[data-testid="db-list"]', { timeout: 20000 });
   const rows = page.locator('[data-testid="db-list-row"]');
   const r1 = rows.filter({ hasText: "Libro uno" });

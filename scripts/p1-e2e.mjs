@@ -13,6 +13,14 @@ const check = (n, cond, d) => (cond ? pass(n) : fail(n, d));
 
 const browser = await chromium.launch({ headless: true, executablePath: process.env.CHROME_PATH || undefined });
 const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+// layout della vista attiva: si sceglie dalle impostazioni della vista (come in Notion)
+const setLayout = async (t) => {
+  if (!(await page.locator('[data-testid="db-settings-panel"]').count())) await page.click('[data-testid="db-settings-btn"]');
+  await page.click(`[data-testid="settings-layout-${t}"]`);
+  await page.click('[aria-label="Chiudi impostazioni"]');
+  await page.locator('[data-testid="db-settings-panel"]').waitFor({ state: "detached" });
+  await page.waitForTimeout(200);
+};
 page.on("pageerror", (err) => console.log("PAGEERROR", err.message));
 
 const api = (path, init) =>
@@ -160,7 +168,9 @@ try {
   const fileRes = await page.evaluate(async (u) => (await fetch(u)).text(), one.properties.c_f?.[0]?.url);
   check("file scaricabile", fileRes === "ciao", fileRes);
   // ordinamento per formula
-  await page.getByLabel("Ordina").selectOption("Totale:asc");
+  await page.getByLabel("Ordina", { exact: true }).click();
+  await page.getByTestId("sort-prop-Totale").click();
+  await page.keyboard.press("Escape");
   await page.waitForTimeout(300);
   const order = await page.locator("tbody tr").allInnerTexts();
   check("ordina per formula", order[0].includes("Ordine due"), order.map((t) => t.slice(0, 12)));
@@ -182,21 +192,23 @@ try {
   await page.getByRole("menuitem", { name: "Sposta a sinistra" }).click();
   await page.waitForTimeout(300);
   // filtro solo nella copia
-  await page.getByLabel("Filtra per proprietà").selectOption("Email");
+  await page.getByLabel("Filtro", { exact: true }).click();
+  await page.getByTestId("filter-prop-Email").click();
   await page.getByLabel("Valore del filtro").fill("a@");
+  await page.keyboard.press("Escape");
   await page.waitForTimeout(1200);
   await page.reload({ waitUntil: "domcontentloaded" });
   await page.waitForSelector('[data-testid="db-views"]', { timeout: 20000 });
   await page.waitForTimeout(500);
   const tabs = await page.locator('[data-testid="db-views"] [role="tab"]').allInnerTexts();
   check("viste salvate in ordine", JSON.stringify(tabs.map((t) => t.trim())) === JSON.stringify(["Tabella", "Le mie card (copia)", "Le mie card"]), JSON.stringify(tabs));
-  check("vista attiva ricordata con il suo filtro", (await page.getByTestId("db-gallery").locator("button").count()) === 1, await page.getByTestId("db-gallery").innerText().catch(() => "?"));
+  check("vista attiva ricordata con il suo filtro", (await page.getByTestId("db-gallery").locator("[data-gallery-card]").count()) === 1, await page.getByTestId("db-gallery").innerText().catch(() => "?"));
   await page.getByTestId("db-tab-Tabella").click();
   await page.waitForTimeout(300);
   check("vista Tabella senza filtro", (await page.locator("tbody tr", { hasText: "Ordine" }).count()) === 2, "righe diverse");
   await page.getByTestId("db-tab-Le mie card").click();
   await page.waitForTimeout(300);
-  check("ogni vista ha il suo filtro", (await page.getByTestId("db-gallery").locator("button").count()) === 2, (await page.getByTestId("db-gallery").innerText().catch(() => "no gallery")) + " / " + (await page.getByLabel("Valore del filtro").inputValue().catch(() => "nofilter")));
+  check("ogni vista ha il suo filtro", (await page.getByTestId("db-gallery").locator("[data-gallery-card]").count()) === 2, (await page.getByTestId("db-gallery").innerText().catch(() => "no gallery")) + " / " + (await page.getByLabel("Valore del filtro").inputValue().catch(() => "nofilter")));
 
   // ---------- 7. Riordino righe/schede e selezione multipla ----------
   const stato = { id: "col_status", name: "Stato", type: "status", options: [{ label: "Da fare", color: "#b4b8c6" }, { label: "In corso", color: "#b4561d" }, { label: "Fatto", color: "#62646c" }] };
@@ -227,7 +239,7 @@ try {
   check("Esc deseleziona", (await page.getByRole("toolbar", { name: "Azioni sulle righe selezionate" }).count()) === 0, "barra ancora visibile");
 
   await page.setViewportSize({ width: 1800, height: 900 });
-  await page.getByTestId("db-view-board").click();
+  await setLayout("board");
   await page.waitForSelector('[data-testid="db-board"]');
   await page.waitForTimeout(400);
   const card = (t) => page.locator(`[data-testid="db-board"] [data-card-id]`, { hasText: t }).first();

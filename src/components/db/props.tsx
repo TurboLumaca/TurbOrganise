@@ -113,18 +113,18 @@ export function ExtraPropEditor({
   onSave: (value: unknown) => void;
 }) {
   const value = row.properties?.[col.name];
-  const inputCls = compact ? "neu-bare w-full rounded px-1.5 py-1 text-xs outline-none" : "h-8 w-full max-w-72 text-sm outline-none";
+  const inputCls = compact ? "neu-bare db-cell-input" : "neu-bare db-cell-input h-7";
 
   if (COMPUTED_TYPES.has(col.type)) {
     if (col.type === "formula") {
       const { value: v, error } = formulaResult(col, row, ctx);
       return (
-        <span className={`jv-num ${compact ? "text-xs" : "text-sm"} ${error ? "text-red-600" : ""}`} title={error || col.formula}>
+        <span className={`jv-num text-sm ${error ? "text-red-600" : ""}`} title={error || col.formula}>
           {error ? "Errore nella formula" : formatFormulaValue(v)}
         </span>
       );
     }
-    return <span className={`jv-num text-app-text2 ${compact ? "text-xs" : "text-sm"}`}>{displayValue(col, row, ctx)}</span>;
+    return <span className="jv-num text-sm text-app-text2">{displayValue(col, row, ctx)}</span>;
   }
 
   if (col.type === "email" || col.type === "phone") {

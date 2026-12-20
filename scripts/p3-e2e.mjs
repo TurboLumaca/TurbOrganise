@@ -46,7 +46,7 @@ try {
   // layout
   await page.click('[data-testid="settings-layout-list"]');
   await page.waitForTimeout(300);
-  check("layout cambia dal pannello", (await page.locator('[data-testid="db-view-list"][aria-selected="true"]').count()) === 1);
+  check("layout cambia dal pannello", (await page.locator('[data-testid="db-views"] [data-active][data-view-type="list"]').count()) === 1 && (await page.getByTestId("db-list").count()) === 1);
 
   // nascondi proprietà
   await page.click('[data-testid="settings-layout-table"]');
@@ -86,11 +86,15 @@ try {
   check("rinomina proprietà", cols.some((c) => c.name === "Email lavoro"));
 
   // filtro + ordinamento + nome vista
-  await page.selectOption('[aria-label="Filtra per proprietà (impostazioni)"]', "Stato");
-  await page.fill('[aria-label="Valore del filtro (impostazioni)"]', "Chiuso");
+  await page.selectOption('[aria-label="Aggiungi filtro (impostazioni)"]', "Stato");
+  await panel.getByLabel("Valore del filtro").selectOption("Chiuso");
   await page.waitForTimeout(300);
   check("filtro dal pannello", (await page.locator("tbody tr[data-row-id]").count()) === 0);
-  await page.fill('[aria-label="Valore del filtro (impostazioni)"]', "");
+  check("etichetta del filtro sotto la barra", (await page.locator("[data-filter-chip]").innerText()).includes("Stato: Chiuso"));
+  await panel.getByLabel("Valore del filtro").selectOption("Aperto");
+  await page.waitForTimeout(300);
+  check("filtro «è» Aperto", (await page.locator("tbody tr[data-row-id]").count()) === 1);
+  await panel.getByLabel("Elimina filtro").click();
   await page.selectOption('[aria-label="Ordina per (impostazioni)"]', "Stato");
   const nameInput = page.getByLabel("Nome della vista");
   await nameInput.fill("Aperti");

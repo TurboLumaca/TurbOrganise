@@ -1,9 +1,15 @@
 "use client";
 
+import { X } from "lucide-react";
 import { DbColumn } from "../types";
 import { COMPUTED_TYPES, EXTRA_TYPES, ExtraPropEditor, type PropContext } from "./props";
+import { fmtDate, OptionPill, UserPill } from "./PropValue";
 import type { RowT } from "./rowTypes";
 
+/** Selettore nativo trasparente sopra l'etichetta: si vede la «pill» di Notion, si sceglie con il menu del sistema. */
+const overlay = "neu-bare absolute inset-0 h-full w-full cursor-pointer opacity-0 disabled:cursor-default";
+
+/** Cella di tabella: valore piatto, modificabile sul posto (come le celle di Notion). */
 export default function PropCell({
   col,
   row,
@@ -20,6 +26,7 @@ export default function PropCell({
   onSave: (properties: Record<string, unknown>, extra?: Record<string, unknown>) => void;
 }) {
   const value = row.properties?.[col.name];
+  const save = (v: unknown, extra?: Record<string, unknown>) => onSave({ ...(row.properties || {}), [col.name]: v }, extra);
 
   if (EXTRA_TYPES.has(col.type)) {
     return (
@@ -29,7 +36,7 @@ export default function PropCell({
         ctx={ctx}
         readOnly={readOnly || COMPUTED_TYPES.has(col.type)}
         compact
-        onSave={(v) => onSave({ ...(row.properties || {}), [col.name]: v })}
+        onSave={save}
       />
     );
   }
@@ -41,8 +48,106 @@ export default function PropCell({
         checked={Boolean(value)}
         disabled={readOnly}
         aria-label={col.name}
-        onChange={(e) => onSave({ ...(row.properties || {}), [col.name]: e.target.checked })}
+        onChange={(e) => save(e.target.checked)}
+        className="size-4 cursor-pointer accent-[var(--db-accent)]"
       />
+    );
+  }
+
+  if (col.type === "status" || col.type === "select") {
+    const opt = col.options?.find((o) => o.label === value);
+    return (
+      <span className="relative flex min-h-6 min-w-0 items-center">
+        {value ? <OptionPill label={String(value)} color={opt?.color} dot={col.type === "status"} /> : <span className="h-5 w-full" />}
+        <select
+          value={(value as string) || ""}
+          disabled={readOnly}
+          aria-label={col.name}
+          onChange={(e) => save(e.target.value || null)}
+          className={overlay}
+        >
+          <option value="">Vuoto</option>
+          {col.options?.map((o) => <option key={o.label} value={o.label}>{o.label}</option>)}
+        </select>
+      </span>
+    );
+  }
+
+  if (col.type === "multiselect") {
+    const selected = Array.isArray(value) ? (value as string[]) : [];
+    const rest = (col.options || []).filter((o) => !selected.includes(o.label));
+    return (
+      <div className="group/ms flex min-h-6 flex-wrap items-center gap-1">
+        {selected.map((s) => (
+          <span key={s} className="relative inline-flex items-center">
+            <OptionPill label={s} color={col.options?.find((o) => o.label === s)?.color} />
+            {!readOnly && (
+              <button
+                type="button"
+                onClick={() => save(selected.filter((x) => x !== s))}
+                aria-label={`Rimuovi ${s}`}
+                title="Rimuovi il tag"
+                className="ml-0.5 hidden text-app-text3 hover:text-app-accent group-hover/ms:inline-flex"
+              >
+                <X className="size-3" aria-hidden />
+              </button>
+            )}
+          </span>
+        ))}
+        {!readOnly && rest.length > 0 && (
+          <select
+            value=""
+            aria-label={`Aggiungi ${col.name}`}
+            onChange={(e) => { if (e.target.value) save([...selected, e.target.value]); }}
+            className="neu-bare w-6 cursor-pointer text-xs text-app-text3 opacity-0 group-hover/ms:opacity-100 focus:opacity-100"
+          >
+            <option value="">+</option>
+            {rest.map((o) => <option key={o.label} value={o.label}>{o.label}</option>)}
+          </select>
+        )}
+      </div>
+    );
+  }
+
+  if (col.type === "user") {
+    const name = value === undefined || value === null ? "" : String(value);
+    return (
+      <span className="relative flex min-h-6 min-w-0 items-center">
+        {name ? <UserPill name={name} /> : <span className="h-5 w-full" />}
+        <select
+          value={name}
+          disabled={readOnly}
+          aria-label={col.name}
+          onChange={(e) => {
+            const n = e.target.value || null;
+            const member = members.find((m) => m.name === n);
+            // salva il nome nella proprietà e imposta l'assegnatario reale (per l'Hub)
+            save(n, { assigneeId: member?.id || null });
+          }}
+          className={overlay}
+        >
+          <option value="">Vuoto</option>
+          {members.map((m) => <option key={m.id} value={m.name}>{m.name}</option>)}
+        </select>
+      </span>
+    );
+  }
+
+  if (col.type === "date") {
+    const iso = (value as string) || "";
+    return (
+      <span className="relative flex min-h-6 min-w-0 items-center text-sm">
+        <span className={iso ? "truncate" : "h-5 w-full"}>{iso ? fmtDate(iso) : ""}</span>
+        <input
+          type="date"
+          value={iso}
+          disabled={readOnly}
+          aria-label={col.name}
+          onClick={(e) => { try { (e.currentTarget as HTMLInputElement & { showPicker?: () => void }).showPicker?.(); } catch {} }}
+          onChange={(e) => save(e.target.value || null)}
+          className={overlay}
+        />
+      </span>
     );
   }
 
@@ -52,88 +157,11 @@ export default function PropCell({
       <input
         type="url"
         defaultValue={textVal}
+        key={textVal}
         disabled={readOnly}
-        placeholder="https://"
         aria-label={col.name}
-        onBlur={(e) => {
-          if (e.target.value !== textVal) onSave({ ...(row.properties || {}), [col.name]: e.target.value || null });
-        }}
-        className="neu-bare w-full rounded px-1.5 py-1 text-xs outline-none"
-      />
-    );
-  }
-
-  if (col.type === "status" || col.type === "select") {
-    const opt = col.options?.find((o) => o.label === value);
-    return (
-      <select
-        value={(value as string) || ""}
-        disabled={readOnly}
-        onChange={(e) => onSave({ ...(row.properties || {}), [col.name]: e.target.value || null })}
-        className="neu-bare max-w-full cursor-pointer rounded px-1.5 py-1 text-xs outline-none"
-        style={opt ? { color: opt.color, fontWeight: 600 } : { color: "var(--app-text3)" }}
-      >
-        <option value="">—</option>
-        {col.options?.map((o) => (
-          <option key={o.label} value={o.label}>{o.label}</option>
-        ))}
-      </select>
-    );
-  }
-
-  if (col.type === "multiselect") {
-    const selected = Array.isArray(value) ? (value as string[]) : [];
-    // Come Notion: la tabella mostra solo i tag assegnati; l'insieme completo si gestisce dalla scheda della riga
-    const opt = (label: string) => col.options?.find((o) => o.label === label);
-    return (
-      <div className="flex flex-wrap gap-1">
-        {selected.map((s) => {
-          const o = opt(s);
-          if (!o) return <span key={s} className="neu-badge">{s}</span>;
-          return (
-            <button
-              key={s}
-              disabled={readOnly}
-              onClick={() => onSave({ ...(row.properties || {}), [col.name]: selected.filter((x) => x !== s) })}
-              className="rounded-full px-2 py-0.5 text-[11px] font-semibold text-white"
-              style={{ background: o.color }}
-              title="Rimuovi il tag"
-            >
-              {o.label}
-            </button>
-          );
-        })}
-      </div>
-    );
-  }
-
-  if (col.type === "user") {
-    return (
-      <select
-        value={row.properties?.[col.name] === undefined ? "" : String(row.properties[col.name])}
-        disabled={readOnly}
-        onChange={(e) => {
-          const name = e.target.value || null;
-          const member = members.find((m) => m.name === name);
-          // salva il nome nella proprietà e imposta l'assegnatario reale (per l'Hub)
-          onSave({ ...(row.properties || {}), [col.name]: name }, { assigneeId: member?.id || null });
-        }}
-        className="neu-bare w-full cursor-pointer rounded px-1.5 py-1 text-xs outline-none"
-      >
-        <option value="">—</option>
-        {members.map((m) => <option key={m.id} value={m.name}>{m.name}</option>)}
-      </select>
-    );
-  }
-
-  if (col.type === "date") {
-    return (
-      <input
-        type="date"
-        value={(value as string) || ""}
-        disabled={readOnly}
-        onChange={(e) => onSave({ ...(row.properties || {}), [col.name]: e.target.value || null })}
-        className="neu-bare rounded px-1.5 py-1 text-xs outline-none"
+        onBlur={(e) => { if (e.target.value !== textVal) save(e.target.value || null); }}
+        className="neu-bare db-cell-input underline decoration-app-text3/50 underline-offset-2"
       />
     );
   }
@@ -143,15 +171,17 @@ export default function PropCell({
     <input
       type={col.type === "number" ? "number" : "text"}
       defaultValue={textVal}
+      key={textVal}
       disabled={readOnly}
+      title={col.name}
       onBlur={(e) => {
         if (e.target.value !== textVal) {
           const v = col.type === "number" ? (e.target.value === "" ? null : Number(e.target.value)) : e.target.value || null;
-          onSave({ ...(row.properties || {}), [col.name]: v });
+          save(v);
         }
       }}
-      className="neu-bare w-full rounded px-1.5 py-1 text-xs outline-none jv-num"
+      onKeyDown={(e) => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); }}
+      className={`neu-bare db-cell-input jv-num ${col.type === "number" ? "text-right" : ""}`}
     />
   );
 }
-

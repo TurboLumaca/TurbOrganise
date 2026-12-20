@@ -8,6 +8,14 @@ function fail(name, detail) { results.push({ name, ok: false, detail: String(det
 
 const browser = await chromium.launch({ headless: true, executablePath: process.env.CHROME_PATH || undefined });
 const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+// layout della vista attiva: si sceglie dalle impostazioni della vista (come in Notion)
+const setLayout = async (t) => {
+  if (!(await page.locator('[data-testid="db-settings-panel"]').count())) await page.click('[data-testid="db-settings-btn"]');
+  await page.click(`[data-testid="settings-layout-${t}"]`);
+  await page.click('[aria-label="Chiudi impostazioni"]');
+  await page.locator('[data-testid="db-settings-panel"]').waitFor({ state: "detached" });
+  await page.waitForTimeout(200);
+};
 page.on("pageerror", (err) => console.log("PAGEERROR", err.message));
 
 try {
@@ -45,7 +53,7 @@ try {
 
   // Database dalla barra (serve per le viste più sotto)
   await page.getByRole("button", { name: "Nuovo database" }).first().click();
-  await page.waitForSelector('[data-testid="db-view-board"]', { timeout: 15000 });
+  await page.waitForSelector('[data-testid="db-views"]', { timeout: 15000 });
   const dbId = new URL(page.url()).searchParams.get("p");
 
   // Navigazione dalla barra (pushState): torna alla pagina documento
@@ -151,19 +159,17 @@ try {
       await fetch("/api/pages", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ workspace_id: wsId, parent_id: dbId, title: "Riga 1", properties: stato ? { [stato.id]: "In corso" } : {} }) });
     }, { dbId: db.id, wsId: pages.id });
     await page.goto(`${base}/w/${ws}?p=${db.id}`, { waitUntil: "domcontentloaded" });
-    await page.waitForSelector('[data-testid="db-view-board"]', { timeout: 15000 });
-    await page.getByTestId("db-view-table").click().catch(() => {});
-    await page.waitForTimeout(200);
-    await page.getByTestId("db-view-board").click();
-    await page.waitForTimeout(200);
+    await page.waitForSelector('[data-testid="db-views"]', { timeout: 15000 });
+    await setLayout("table");
+    await setLayout("board");
     if (await page.getByTestId("db-board").count()) pass("vista Board");
     else fail("vista Board", "assente");
-    await page.getByTestId("db-view-chart").click();
-    await page.waitForTimeout(300);
+    await setLayout("chart");
     const board = await page.getByTestId("db-board").count();
     const chart = await page.locator(".recharts-wrapper").count();
     if (board === 0 && chart > 0) pass("P0.6 una sola vista");
     else fail("P0.6 una sola vista", `board=${board} chart=${chart}`);
+    await page.getByRole("button", { name: "Cerca", exact: true }).click();
     const search = page.getByLabel("Cerca nel database");
     if (await search.count()) pass("P0.6 ricerca database");
     else fail("P0.6 ricerca database", "campo assente");

@@ -27,7 +27,7 @@ export async function GET(req: NextRequest) {
       id: true, parentId: true, title: true, icon: true, isDatabase: true,
       visibility: true, createdBy: true, updatedAt: true, version: true,
       assigneeId: true, createdAt: true, sortOrder: true,
-      ...(parentId ? { properties: true } : {}),
+      ...(parentId ? { properties: true, coverUrl: true } : {}),
       creator: { select: { name: true } },
     },
     orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],

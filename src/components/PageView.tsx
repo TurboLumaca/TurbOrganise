@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Download, FolderInput, Link2, MessageSquare, TriangleAlert, Undo2, X } from "lucide-react";
 import Editor from "./Editor";
 import DatabaseView from "./DatabaseView";
+import { PagePropertiesBlock } from "./db/RowProperties";
 import { usePages } from "./PagesContext";
 import { api, DbColumn, EditorBlockT, PageNode } from "./types";
 import { InputDialog } from "./dialogs";
@@ -205,7 +206,7 @@ export default function PageView({ pageId, onChanged, onNavigate }: { pageId: st
 
   return (
     <div className="flex h-full bg-app-bg text-app-text">
-      <div className="mx-auto w-full max-w-4xl min-w-0 flex-1 px-6 py-8 md:px-16">
+      <div className={`mx-auto w-full min-w-0 flex-1 px-6 py-8 md:px-16 ${page.isDatabase ? "max-w-[1600px]" : "max-w-4xl"}`}>
         {page.coverUrl && (
           <PageCover
             cover={page.coverUrl}
@@ -346,6 +347,16 @@ export default function PageView({ pageId, onChanged, onNavigate }: { pageId: st
             className="neu-bare flex-1 text-4xl font-bold outline-none"
           />
         </div>
+
+        {/* Riga di un database aperta a pagina intera: le sue proprietà sotto il titolo, come in Notion */}
+        {!page.isDatabase && page.parentId && tree.find((x) => x.id === page.parentId)?.isDatabase && (
+          <PagePropertiesBlock
+            key={`props-${page.id}`}
+            page={page}
+            onOpenPage={(id) => onNavigate(`?p=${id}`)}
+            onVersion={(v) => { if (v === versionRef.current + 1) versionRef.current = v; }}
+          />
+        )}
 
         <Backlinks key={`bl-${page.id}`} pageId={page.id} onNavigate={onNavigate} />
 
