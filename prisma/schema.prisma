@@ -30,6 +30,7 @@ model User {
   versions        PageVersion[]
   apiTokens       ApiToken[]
   assignedTasks   Page[]             @relation("TaskAssignee")
+  notifications   Notification[]
 }
 
 // ---------- Workspace ----------
@@ -43,6 +44,7 @@ model Workspace {
   owner   User              @relation("WorkspaceOwner", fields: [ownerId], references: [id])
   members WorkspaceMember[]
   pages   Page[]
+  invitations Invitation[]
 
   @@map("workspaces")
 }
@@ -50,13 +52,32 @@ model Workspace {
 model WorkspaceMember {
   workspaceId String
   userId      String
-  role        String // 'OWNER' | 'ADMIN' | 'MEMBER'
+  role        String // 'OWNER' | 'ADMIN' | 'EDITOR' | 'VIEWER'
 
   workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@id([workspaceId, userId])
   @@map("workspace_members")
+}
+
+// ---------- Inviti al workspace (link a token, scadenza 7 giorni) ----------
+model Invitation {
+  id         String    @id @default(cuid())
+  workspaceId String
+  email      String
+  role       String // 'ADMIN' | 'EDITOR' | 'VIEWER'
+  tokenHash  String    @unique
+  invitedBy  String
+  expiresAt  DateTime
+  acceptedAt DateTime?
+  createdAt  DateTime  @default(now())
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId])
+  @@index([email])
+  @@map("invitations")
 }
 
 // ---------- Pagine (documenti, database e righe di database) ----------
@@ -94,6 +115,7 @@ model Page {
   permissions PagePermission[]
   versions    PageVersion[]
   comments    Comment[]
+  notifications Notification[]
 
   @@index([workspaceId, parentId])
   @@index([parentId, sortOrder])
@@ -147,6 +169,24 @@ model Comment {
 
   @@index([pageId])
   @@map("comments")
+}
+
+// ---------- Notifiche (menzioni, risposte ai commenti, inviti accettati) ----------
+model Notification {
+  id        String    @id @default(cuid())
+  userId    String // destinatario
+  actorName String
+  kind      String // 'mention' | 'comment_mention' | 'reply' | 'joined'
+  pageId    String?
+  text      String
+  readAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  user User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  page Page? @relation(fields: [pageId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@map("notifications")
 }
 
 // ---------- Freno ai tentativi di accesso (condiviso tra le istanze serverless) ----------

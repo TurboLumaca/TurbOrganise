@@ -377,6 +377,7 @@ export type PageWhereInput = {
   permissions?: Prisma.PagePermissionListRelationFilter
   versions?: Prisma.PageVersionListRelationFilter
   comments?: Prisma.CommentListRelationFilter
+  notifications?: Prisma.NotificationListRelationFilter
 }
 
 export type PageOrderByWithRelationInput = {
@@ -412,6 +413,7 @@ export type PageOrderByWithRelationInput = {
   permissions?: Prisma.PagePermissionOrderByRelationAggregateInput
   versions?: Prisma.PageVersionOrderByRelationAggregateInput
   comments?: Prisma.CommentOrderByRelationAggregateInput
+  notifications?: Prisma.NotificationOrderByRelationAggregateInput
 }
 
 export type PageWhereUniqueInput = Prisma.AtLeast<{
@@ -450,6 +452,7 @@ export type PageWhereUniqueInput = Prisma.AtLeast<{
   permissions?: Prisma.PagePermissionListRelationFilter
   versions?: Prisma.PageVersionListRelationFilter
   comments?: Prisma.CommentListRelationFilter
+  notifications?: Prisma.NotificationListRelationFilter
 }, "id" | "publicToken">
 
 export type PageOrderByWithAggregationInput = {
@@ -541,6 +544,7 @@ export type PageCreateInput = {
   permissions?: Prisma.PagePermissionCreateNestedManyWithoutPageInput
   versions?: Prisma.PageVersionCreateNestedManyWithoutPageInput
   comments?: Prisma.CommentCreateNestedManyWithoutPageInput
+  notifications?: Prisma.NotificationCreateNestedManyWithoutPageInput
 }
 
 export type PageUncheckedCreateInput = {
@@ -572,6 +576,7 @@ export type PageUncheckedCreateInput = {
   permissions?: Prisma.PagePermissionUncheckedCreateNestedManyWithoutPageInput
   versions?: Prisma.PageVersionUncheckedCreateNestedManyWithoutPageInput
   comments?: Prisma.CommentUncheckedCreateNestedManyWithoutPageInput
+  notifications?: Prisma.NotificationUncheckedCreateNestedManyWithoutPageInput
 }
 
 export type PageUpdateInput = {
@@ -603,6 +608,7 @@ export type PageUpdateInput = {
   permissions?: Prisma.PagePermissionUpdateManyWithoutPageNestedInput
   versions?: Prisma.PageVersionUpdateManyWithoutPageNestedInput
   comments?: Prisma.CommentUpdateManyWithoutPageNestedInput
+  notifications?: Prisma.NotificationUpdateManyWithoutPageNestedInput
 }
 
 export type PageUncheckedUpdateInput = {
@@ -634,6 +640,7 @@ export type PageUncheckedUpdateInput = {
   permissions?: Prisma.PagePermissionUncheckedUpdateManyWithoutPageNestedInput
   versions?: Prisma.PageVersionUncheckedUpdateManyWithoutPageNestedInput
   comments?: Prisma.CommentUncheckedUpdateManyWithoutPageNestedInput
+  notifications?: Prisma.NotificationUncheckedUpdateManyWithoutPageNestedInput
 }
 
 export type PageCreateManyInput = {
@@ -978,10 +985,6 @@ export type IntFieldUpdateOperationsInput = {
   divide?: number
 }
 
-export type NullableDateTimeFieldUpdateOperationsInput = {
-  set?: Date | string | null
-}
-
 export type FloatFieldUpdateOperationsInput = {
   set?: number
   increment?: number
@@ -1070,6 +1073,22 @@ export type PageUpdateOneRequiredWithoutCommentsNestedInput = {
   update?: Prisma.XOR<Prisma.XOR<Prisma.PageUpdateToOneWithWhereWithoutCommentsInput, Prisma.PageUpdateWithoutCommentsInput>, Prisma.PageUncheckedUpdateWithoutCommentsInput>
 }
 
+export type PageCreateNestedOneWithoutNotificationsInput = {
+  create?: Prisma.XOR<Prisma.PageCreateWithoutNotificationsInput, Prisma.PageUncheckedCreateWithoutNotificationsInput>
+  connectOrCreate?: Prisma.PageCreateOrConnectWithoutNotificationsInput
+  connect?: Prisma.PageWhereUniqueInput
+}
+
+export type PageUpdateOneWithoutNotificationsNestedInput = {
+  create?: Prisma.XOR<Prisma.PageCreateWithoutNotificationsInput, Prisma.PageUncheckedCreateWithoutNotificationsInput>
+  connectOrCreate?: Prisma.PageCreateOrConnectWithoutNotificationsInput
+  upsert?: Prisma.PageUpsertWithoutNotificationsInput
+  disconnect?: Prisma.PageWhereInput | boolean
+  delete?: Prisma.PageWhereInput | boolean
+  connect?: Prisma.PageWhereUniqueInput
+  update?: Prisma.XOR<Prisma.XOR<Prisma.PageUpdateToOneWithWhereWithoutNotificationsInput, Prisma.PageUpdateWithoutNotificationsInput>, Prisma.PageUncheckedUpdateWithoutNotificationsInput>
+}
+
 export type PageCreateNestedOneWithoutFilesInput = {
   create?: Prisma.XOR<Prisma.PageCreateWithoutFilesInput, Prisma.PageUncheckedCreateWithoutFilesInput>
   connectOrCreate?: Prisma.PageCreateOrConnectWithoutFilesInput
@@ -1112,6 +1131,7 @@ export type PageCreateWithoutCreatorInput = {
   permissions?: Prisma.PagePermissionCreateNestedManyWithoutPageInput
   versions?: Prisma.PageVersionCreateNestedManyWithoutPageInput
   comments?: Prisma.CommentCreateNestedManyWithoutPageInput
+  notifications?: Prisma.NotificationCreateNestedManyWithoutPageInput
 }
 
 export type PageUncheckedCreateWithoutCreatorInput = {
@@ -1142,6 +1162,7 @@ export type PageUncheckedCreateWithoutCreatorInput = {
   permissions?: Prisma.PagePermissionUncheckedCreateNestedManyWithoutPageInput
   versions?: Prisma.PageVersionUncheckedCreateNestedManyWithoutPageInput
   comments?: Prisma.CommentUncheckedCreateNestedManyWithoutPageInput
+  notifications?: Prisma.NotificationUncheckedCreateNestedManyWithoutPageInput
 }
 
 export type PageCreateOrConnectWithoutCreatorInput = {
@@ -1182,6 +1203,7 @@ export type PageCreateWithoutAssigneeInput = {
   permissions?: Prisma.PagePermissionCreateNestedManyWithoutPageInput
   versions?: Prisma.PageVersionCreateNestedManyWithoutPageInput
   comments?: Prisma.CommentCreateNestedManyWithoutPageInput
+  notifications?: Prisma.NotificationCreateNestedManyWithoutPageInput
 }
 
 export type PageUncheckedCreateWithoutAssigneeInput = {
@@ -1212,6 +1234,7 @@ export type PageUncheckedCreateWithoutAssigneeInput = {
   permissions?: Prisma.PagePermissionUncheckedCreateNestedManyWithoutPageInput
   versions?: Prisma.PageVersionUncheckedCreateNestedManyWithoutPageInput
   comments?: Prisma.CommentUncheckedCreateNestedManyWithoutPageInput
+  notifications?: Prisma.NotificationUncheckedCreateNestedManyWithoutPageInput
 }
 
 export type PageCreateOrConnectWithoutAssigneeInput = {
@@ -1313,6 +1336,7 @@ export type PageCreateWithoutWorkspaceInput = {
   permissions?: Prisma.PagePermissionCreateNestedManyWithoutPageInput
   versions?: Prisma.PageVersionCreateNestedManyWithoutPageInput
   comments?: Prisma.CommentCreateNestedManyWithoutPageInput
+  notifications?: Prisma.NotificationCreateNestedManyWithoutPageInput
 }
 
 export type PageUncheckedCreateWithoutWorkspaceInput = {
@@ -1343,6 +1367,7 @@ export type PageUncheckedCreateWithoutWorkspaceInput = {
   permissions?: Prisma.PagePermissionUncheckedCreateNestedManyWithoutPageInput
   versions?: Prisma.PageVersionUncheckedCreateNestedManyWithoutPageInput
   comments?: Prisma.CommentUncheckedCreateNestedManyWithoutPageInput
+  notifications?: Prisma.NotificationUncheckedCreateNestedManyWithoutPageInput
 }
 
 export type PageCreateOrConnectWithoutWorkspaceInput = {
@@ -1399,6 +1424,7 @@ export type PageCreateWithoutChildrenInput = {
   permissions?: Prisma.PagePermissionCreateNestedManyWithoutPageInput
   versions?: Prisma.PageVersionCreateNestedManyWithoutPageInput
   comments?: Prisma.CommentCreateNestedManyWithoutPageInput
+  notifications?: Prisma.NotificationCreateNestedManyWithoutPageInput
 }
 
 export type PageUncheckedCreateWithoutChildrenInput = {
@@ -1429,6 +1455,7 @@ export type PageUncheckedCreateWithoutChildrenInput = {
   permissions?: Prisma.PagePermissionUncheckedCreateNestedManyWithoutPageInput
   versions?: Prisma.PageVersionUncheckedCreateNestedManyWithoutPageInput
   comments?: Prisma.CommentUncheckedCreateNestedManyWithoutPageInput
+  notifications?: Prisma.NotificationUncheckedCreateNestedManyWithoutPageInput
 }
 
 export type PageCreateOrConnectWithoutChildrenInput = {
@@ -1464,6 +1491,7 @@ export type PageCreateWithoutParentInput = {
   permissions?: Prisma.PagePermissionCreateNestedManyWithoutPageInput
   versions?: Prisma.PageVersionCreateNestedManyWithoutPageInput
   comments?: Prisma.CommentCreateNestedManyWithoutPageInput
+  notifications?: Prisma.NotificationCreateNestedManyWithoutPageInput
 }
 
 export type PageUncheckedCreateWithoutParentInput = {
@@ -1494,6 +1522,7 @@ export type PageUncheckedCreateWithoutParentInput = {
   permissions?: Prisma.PagePermissionUncheckedCreateNestedManyWithoutPageInput
   versions?: Prisma.PageVersionUncheckedCreateNestedManyWithoutPageInput
   comments?: Prisma.CommentUncheckedCreateNestedManyWithoutPageInput
+  notifications?: Prisma.NotificationUncheckedCreateNestedManyWithoutPageInput
 }
 
 export type PageCreateOrConnectWithoutParentInput = {
@@ -1545,6 +1574,7 @@ export type PageUpdateWithoutChildrenInput = {
   permissions?: Prisma.PagePermissionUpdateManyWithoutPageNestedInput
   versions?: Prisma.PageVersionUpdateManyWithoutPageNestedInput
   comments?: Prisma.CommentUpdateManyWithoutPageNestedInput
+  notifications?: Prisma.NotificationUpdateManyWithoutPageNestedInput
 }
 
 export type PageUncheckedUpdateWithoutChildrenInput = {
@@ -1575,6 +1605,7 @@ export type PageUncheckedUpdateWithoutChildrenInput = {
   permissions?: Prisma.PagePermissionUncheckedUpdateManyWithoutPageNestedInput
   versions?: Prisma.PageVersionUncheckedUpdateManyWithoutPageNestedInput
   comments?: Prisma.CommentUncheckedUpdateManyWithoutPageNestedInput
+  notifications?: Prisma.NotificationUncheckedUpdateManyWithoutPageNestedInput
 }
 
 export type PageUpsertWithWhereUniqueWithoutParentInput = {
@@ -1621,6 +1652,7 @@ export type PageCreateWithoutPermissionsInput = {
   children?: Prisma.PageCreateNestedManyWithoutParentInput
   versions?: Prisma.PageVersionCreateNestedManyWithoutPageInput
   comments?: Prisma.CommentCreateNestedManyWithoutPageInput
+  notifications?: Prisma.NotificationCreateNestedManyWithoutPageInput
 }
 
 export type PageUncheckedCreateWithoutPermissionsInput = {
@@ -1651,6 +1683,7 @@ export type PageUncheckedCreateWithoutPermissionsInput = {
   children?: Prisma.PageUncheckedCreateNestedManyWithoutParentInput
   versions?: Prisma.PageVersionUncheckedCreateNestedManyWithoutPageInput
   comments?: Prisma.CommentUncheckedCreateNestedManyWithoutPageInput
+  notifications?: Prisma.NotificationUncheckedCreateNestedManyWithoutPageInput
 }
 
 export type PageCreateOrConnectWithoutPermissionsInput = {
@@ -1697,6 +1730,7 @@ export type PageUpdateWithoutPermissionsInput = {
   children?: Prisma.PageUpdateManyWithoutParentNestedInput
   versions?: Prisma.PageVersionUpdateManyWithoutPageNestedInput
   comments?: Prisma.CommentUpdateManyWithoutPageNestedInput
+  notifications?: Prisma.NotificationUpdateManyWithoutPageNestedInput
 }
 
 export type PageUncheckedUpdateWithoutPermissionsInput = {
@@ -1727,6 +1761,7 @@ export type PageUncheckedUpdateWithoutPermissionsInput = {
   children?: Prisma.PageUncheckedUpdateManyWithoutParentNestedInput
   versions?: Prisma.PageVersionUncheckedUpdateManyWithoutPageNestedInput
   comments?: Prisma.CommentUncheckedUpdateManyWithoutPageNestedInput
+  notifications?: Prisma.NotificationUncheckedUpdateManyWithoutPageNestedInput
 }
 
 export type PageCreateWithoutVersionsInput = {
@@ -1757,6 +1792,7 @@ export type PageCreateWithoutVersionsInput = {
   children?: Prisma.PageCreateNestedManyWithoutParentInput
   permissions?: Prisma.PagePermissionCreateNestedManyWithoutPageInput
   comments?: Prisma.CommentCreateNestedManyWithoutPageInput
+  notifications?: Prisma.NotificationCreateNestedManyWithoutPageInput
 }
 
 export type PageUncheckedCreateWithoutVersionsInput = {
@@ -1787,6 +1823,7 @@ export type PageUncheckedCreateWithoutVersionsInput = {
   children?: Prisma.PageUncheckedCreateNestedManyWithoutParentInput
   permissions?: Prisma.PagePermissionUncheckedCreateNestedManyWithoutPageInput
   comments?: Prisma.CommentUncheckedCreateNestedManyWithoutPageInput
+  notifications?: Prisma.NotificationUncheckedCreateNestedManyWithoutPageInput
 }
 
 export type PageCreateOrConnectWithoutVersionsInput = {
@@ -1833,6 +1870,7 @@ export type PageUpdateWithoutVersionsInput = {
   children?: Prisma.PageUpdateManyWithoutParentNestedInput
   permissions?: Prisma.PagePermissionUpdateManyWithoutPageNestedInput
   comments?: Prisma.CommentUpdateManyWithoutPageNestedInput
+  notifications?: Prisma.NotificationUpdateManyWithoutPageNestedInput
 }
 
 export type PageUncheckedUpdateWithoutVersionsInput = {
@@ -1863,6 +1901,7 @@ export type PageUncheckedUpdateWithoutVersionsInput = {
   children?: Prisma.PageUncheckedUpdateManyWithoutParentNestedInput
   permissions?: Prisma.PagePermissionUncheckedUpdateManyWithoutPageNestedInput
   comments?: Prisma.CommentUncheckedUpdateManyWithoutPageNestedInput
+  notifications?: Prisma.NotificationUncheckedUpdateManyWithoutPageNestedInput
 }
 
 export type PageCreateWithoutCommentsInput = {
@@ -1893,6 +1932,7 @@ export type PageCreateWithoutCommentsInput = {
   children?: Prisma.PageCreateNestedManyWithoutParentInput
   permissions?: Prisma.PagePermissionCreateNestedManyWithoutPageInput
   versions?: Prisma.PageVersionCreateNestedManyWithoutPageInput
+  notifications?: Prisma.NotificationCreateNestedManyWithoutPageInput
 }
 
 export type PageUncheckedCreateWithoutCommentsInput = {
@@ -1923,6 +1963,7 @@ export type PageUncheckedCreateWithoutCommentsInput = {
   children?: Prisma.PageUncheckedCreateNestedManyWithoutParentInput
   permissions?: Prisma.PagePermissionUncheckedCreateNestedManyWithoutPageInput
   versions?: Prisma.PageVersionUncheckedCreateNestedManyWithoutPageInput
+  notifications?: Prisma.NotificationUncheckedCreateNestedManyWithoutPageInput
 }
 
 export type PageCreateOrConnectWithoutCommentsInput = {
@@ -1969,6 +2010,7 @@ export type PageUpdateWithoutCommentsInput = {
   children?: Prisma.PageUpdateManyWithoutParentNestedInput
   permissions?: Prisma.PagePermissionUpdateManyWithoutPageNestedInput
   versions?: Prisma.PageVersionUpdateManyWithoutPageNestedInput
+  notifications?: Prisma.NotificationUpdateManyWithoutPageNestedInput
 }
 
 export type PageUncheckedUpdateWithoutCommentsInput = {
@@ -1999,6 +2041,147 @@ export type PageUncheckedUpdateWithoutCommentsInput = {
   children?: Prisma.PageUncheckedUpdateManyWithoutParentNestedInput
   permissions?: Prisma.PagePermissionUncheckedUpdateManyWithoutPageNestedInput
   versions?: Prisma.PageVersionUncheckedUpdateManyWithoutPageNestedInput
+  notifications?: Prisma.NotificationUncheckedUpdateManyWithoutPageNestedInput
+}
+
+export type PageCreateWithoutNotificationsInput = {
+  id?: string
+  title?: string
+  icon?: string | null
+  isDatabase?: boolean
+  databaseSchema?: string | null
+  databaseViews?: string | null
+  properties?: string | null
+  content?: string | null
+  visibility?: string
+  version?: number
+  isArchived?: boolean
+  archivedAt?: Date | string | null
+  publicToken?: string | null
+  coverUrl?: string | null
+  sortOrder?: number
+  rowCounter?: number
+  plainText?: string
+  createdAt?: Date | string
+  updatedAt?: Date | string
+  files?: Prisma.FileBlobCreateNestedManyWithoutPageInput
+  workspace: Prisma.WorkspaceCreateNestedOneWithoutPagesInput
+  creator: Prisma.UserCreateNestedOneWithoutCreatedPagesInput
+  assignee?: Prisma.UserCreateNestedOneWithoutAssignedTasksInput
+  parent?: Prisma.PageCreateNestedOneWithoutChildrenInput
+  children?: Prisma.PageCreateNestedManyWithoutParentInput
+  permissions?: Prisma.PagePermissionCreateNestedManyWithoutPageInput
+  versions?: Prisma.PageVersionCreateNestedManyWithoutPageInput
+  comments?: Prisma.CommentCreateNestedManyWithoutPageInput
+}
+
+export type PageUncheckedCreateWithoutNotificationsInput = {
+  id?: string
+  workspaceId: string
+  parentId?: string | null
+  createdBy: string
+  title?: string
+  icon?: string | null
+  isDatabase?: boolean
+  databaseSchema?: string | null
+  databaseViews?: string | null
+  properties?: string | null
+  content?: string | null
+  visibility?: string
+  version?: number
+  isArchived?: boolean
+  archivedAt?: Date | string | null
+  publicToken?: string | null
+  coverUrl?: string | null
+  sortOrder?: number
+  rowCounter?: number
+  plainText?: string
+  createdAt?: Date | string
+  updatedAt?: Date | string
+  assigneeId?: string | null
+  files?: Prisma.FileBlobUncheckedCreateNestedManyWithoutPageInput
+  children?: Prisma.PageUncheckedCreateNestedManyWithoutParentInput
+  permissions?: Prisma.PagePermissionUncheckedCreateNestedManyWithoutPageInput
+  versions?: Prisma.PageVersionUncheckedCreateNestedManyWithoutPageInput
+  comments?: Prisma.CommentUncheckedCreateNestedManyWithoutPageInput
+}
+
+export type PageCreateOrConnectWithoutNotificationsInput = {
+  where: Prisma.PageWhereUniqueInput
+  create: Prisma.XOR<Prisma.PageCreateWithoutNotificationsInput, Prisma.PageUncheckedCreateWithoutNotificationsInput>
+}
+
+export type PageUpsertWithoutNotificationsInput = {
+  update: Prisma.XOR<Prisma.PageUpdateWithoutNotificationsInput, Prisma.PageUncheckedUpdateWithoutNotificationsInput>
+  create: Prisma.XOR<Prisma.PageCreateWithoutNotificationsInput, Prisma.PageUncheckedCreateWithoutNotificationsInput>
+  where?: Prisma.PageWhereInput
+}
+
+export type PageUpdateToOneWithWhereWithoutNotificationsInput = {
+  where?: Prisma.PageWhereInput
+  data: Prisma.XOR<Prisma.PageUpdateWithoutNotificationsInput, Prisma.PageUncheckedUpdateWithoutNotificationsInput>
+}
+
+export type PageUpdateWithoutNotificationsInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  title?: Prisma.StringFieldUpdateOperationsInput | string
+  icon?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  isDatabase?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  databaseSchema?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  databaseViews?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  properties?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  content?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  visibility?: Prisma.StringFieldUpdateOperationsInput | string
+  version?: Prisma.IntFieldUpdateOperationsInput | number
+  isArchived?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  archivedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  publicToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  coverUrl?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  sortOrder?: Prisma.FloatFieldUpdateOperationsInput | number
+  rowCounter?: Prisma.IntFieldUpdateOperationsInput | number
+  plainText?: Prisma.StringFieldUpdateOperationsInput | string
+  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  files?: Prisma.FileBlobUpdateManyWithoutPageNestedInput
+  workspace?: Prisma.WorkspaceUpdateOneRequiredWithoutPagesNestedInput
+  creator?: Prisma.UserUpdateOneRequiredWithoutCreatedPagesNestedInput
+  assignee?: Prisma.UserUpdateOneWithoutAssignedTasksNestedInput
+  parent?: Prisma.PageUpdateOneWithoutChildrenNestedInput
+  children?: Prisma.PageUpdateManyWithoutParentNestedInput
+  permissions?: Prisma.PagePermissionUpdateManyWithoutPageNestedInput
+  versions?: Prisma.PageVersionUpdateManyWithoutPageNestedInput
+  comments?: Prisma.CommentUpdateManyWithoutPageNestedInput
+}
+
+export type PageUncheckedUpdateWithoutNotificationsInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  workspaceId?: Prisma.StringFieldUpdateOperationsInput | string
+  parentId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  createdBy?: Prisma.StringFieldUpdateOperationsInput | string
+  title?: Prisma.StringFieldUpdateOperationsInput | string
+  icon?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  isDatabase?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  databaseSchema?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  databaseViews?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  properties?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  content?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  visibility?: Prisma.StringFieldUpdateOperationsInput | string
+  version?: Prisma.IntFieldUpdateOperationsInput | number
+  isArchived?: Prisma.BoolFieldUpdateOperationsInput | boolean
+  archivedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  publicToken?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  coverUrl?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  sortOrder?: Prisma.FloatFieldUpdateOperationsInput | number
+  rowCounter?: Prisma.IntFieldUpdateOperationsInput | number
+  plainText?: Prisma.StringFieldUpdateOperationsInput | string
+  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  assigneeId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  files?: Prisma.FileBlobUncheckedUpdateManyWithoutPageNestedInput
+  children?: Prisma.PageUncheckedUpdateManyWithoutParentNestedInput
+  permissions?: Prisma.PagePermissionUncheckedUpdateManyWithoutPageNestedInput
+  versions?: Prisma.PageVersionUncheckedUpdateManyWithoutPageNestedInput
+  comments?: Prisma.CommentUncheckedUpdateManyWithoutPageNestedInput
 }
 
 export type PageCreateWithoutFilesInput = {
@@ -2029,6 +2212,7 @@ export type PageCreateWithoutFilesInput = {
   permissions?: Prisma.PagePermissionCreateNestedManyWithoutPageInput
   versions?: Prisma.PageVersionCreateNestedManyWithoutPageInput
   comments?: Prisma.CommentCreateNestedManyWithoutPageInput
+  notifications?: Prisma.NotificationCreateNestedManyWithoutPageInput
 }
 
 export type PageUncheckedCreateWithoutFilesInput = {
@@ -2059,6 +2243,7 @@ export type PageUncheckedCreateWithoutFilesInput = {
   permissions?: Prisma.PagePermissionUncheckedCreateNestedManyWithoutPageInput
   versions?: Prisma.PageVersionUncheckedCreateNestedManyWithoutPageInput
   comments?: Prisma.CommentUncheckedCreateNestedManyWithoutPageInput
+  notifications?: Prisma.NotificationUncheckedCreateNestedManyWithoutPageInput
 }
 
 export type PageCreateOrConnectWithoutFilesInput = {
@@ -2105,6 +2290,7 @@ export type PageUpdateWithoutFilesInput = {
   permissions?: Prisma.PagePermissionUpdateManyWithoutPageNestedInput
   versions?: Prisma.PageVersionUpdateManyWithoutPageNestedInput
   comments?: Prisma.CommentUpdateManyWithoutPageNestedInput
+  notifications?: Prisma.NotificationUpdateManyWithoutPageNestedInput
 }
 
 export type PageUncheckedUpdateWithoutFilesInput = {
@@ -2135,6 +2321,7 @@ export type PageUncheckedUpdateWithoutFilesInput = {
   permissions?: Prisma.PagePermissionUncheckedUpdateManyWithoutPageNestedInput
   versions?: Prisma.PageVersionUncheckedUpdateManyWithoutPageNestedInput
   comments?: Prisma.CommentUncheckedUpdateManyWithoutPageNestedInput
+  notifications?: Prisma.NotificationUncheckedUpdateManyWithoutPageNestedInput
 }
 
 export type PageCreateManyCreatorInput = {
@@ -2215,6 +2402,7 @@ export type PageUpdateWithoutCreatorInput = {
   permissions?: Prisma.PagePermissionUpdateManyWithoutPageNestedInput
   versions?: Prisma.PageVersionUpdateManyWithoutPageNestedInput
   comments?: Prisma.CommentUpdateManyWithoutPageNestedInput
+  notifications?: Prisma.NotificationUpdateManyWithoutPageNestedInput
 }
 
 export type PageUncheckedUpdateWithoutCreatorInput = {
@@ -2245,6 +2433,7 @@ export type PageUncheckedUpdateWithoutCreatorInput = {
   permissions?: Prisma.PagePermissionUncheckedUpdateManyWithoutPageNestedInput
   versions?: Prisma.PageVersionUncheckedUpdateManyWithoutPageNestedInput
   comments?: Prisma.CommentUncheckedUpdateManyWithoutPageNestedInput
+  notifications?: Prisma.NotificationUncheckedUpdateManyWithoutPageNestedInput
 }
 
 export type PageUncheckedUpdateManyWithoutCreatorInput = {
@@ -2300,6 +2489,7 @@ export type PageUpdateWithoutAssigneeInput = {
   permissions?: Prisma.PagePermissionUpdateManyWithoutPageNestedInput
   versions?: Prisma.PageVersionUpdateManyWithoutPageNestedInput
   comments?: Prisma.CommentUpdateManyWithoutPageNestedInput
+  notifications?: Prisma.NotificationUpdateManyWithoutPageNestedInput
 }
 
 export type PageUncheckedUpdateWithoutAssigneeInput = {
@@ -2330,6 +2520,7 @@ export type PageUncheckedUpdateWithoutAssigneeInput = {
   permissions?: Prisma.PagePermissionUncheckedUpdateManyWithoutPageNestedInput
   versions?: Prisma.PageVersionUncheckedUpdateManyWithoutPageNestedInput
   comments?: Prisma.CommentUncheckedUpdateManyWithoutPageNestedInput
+  notifications?: Prisma.NotificationUncheckedUpdateManyWithoutPageNestedInput
 }
 
 export type PageUncheckedUpdateManyWithoutAssigneeInput = {
@@ -2410,6 +2601,7 @@ export type PageUpdateWithoutWorkspaceInput = {
   permissions?: Prisma.PagePermissionUpdateManyWithoutPageNestedInput
   versions?: Prisma.PageVersionUpdateManyWithoutPageNestedInput
   comments?: Prisma.CommentUpdateManyWithoutPageNestedInput
+  notifications?: Prisma.NotificationUpdateManyWithoutPageNestedInput
 }
 
 export type PageUncheckedUpdateWithoutWorkspaceInput = {
@@ -2440,6 +2632,7 @@ export type PageUncheckedUpdateWithoutWorkspaceInput = {
   permissions?: Prisma.PagePermissionUncheckedUpdateManyWithoutPageNestedInput
   versions?: Prisma.PageVersionUncheckedUpdateManyWithoutPageNestedInput
   comments?: Prisma.CommentUncheckedUpdateManyWithoutPageNestedInput
+  notifications?: Prisma.NotificationUncheckedUpdateManyWithoutPageNestedInput
 }
 
 export type PageUncheckedUpdateManyWithoutWorkspaceInput = {
@@ -2520,6 +2713,7 @@ export type PageUpdateWithoutParentInput = {
   permissions?: Prisma.PagePermissionUpdateManyWithoutPageNestedInput
   versions?: Prisma.PageVersionUpdateManyWithoutPageNestedInput
   comments?: Prisma.CommentUpdateManyWithoutPageNestedInput
+  notifications?: Prisma.NotificationUpdateManyWithoutPageNestedInput
 }
 
 export type PageUncheckedUpdateWithoutParentInput = {
@@ -2550,6 +2744,7 @@ export type PageUncheckedUpdateWithoutParentInput = {
   permissions?: Prisma.PagePermissionUncheckedUpdateManyWithoutPageNestedInput
   versions?: Prisma.PageVersionUncheckedUpdateManyWithoutPageNestedInput
   comments?: Prisma.CommentUncheckedUpdateManyWithoutPageNestedInput
+  notifications?: Prisma.NotificationUncheckedUpdateManyWithoutPageNestedInput
 }
 
 export type PageUncheckedUpdateManyWithoutParentInput = {
@@ -2588,6 +2783,7 @@ export type PageCountOutputType = {
   permissions: number
   versions: number
   comments: number
+  notifications: number
 }
 
 export type PageCountOutputTypeSelect<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
@@ -2596,6 +2792,7 @@ export type PageCountOutputTypeSelect<ExtArgs extends runtime.Types.Extensions.I
   permissions?: boolean | PageCountOutputTypeCountPermissionsArgs
   versions?: boolean | PageCountOutputTypeCountVersionsArgs
   comments?: boolean | PageCountOutputTypeCountCommentsArgs
+  notifications?: boolean | PageCountOutputTypeCountNotificationsArgs
 }
 
 /**
@@ -2643,6 +2840,13 @@ export type PageCountOutputTypeCountCommentsArgs<ExtArgs extends runtime.Types.E
   where?: Prisma.CommentWhereInput
 }
 
+/**
+ * PageCountOutputType without action
+ */
+export type PageCountOutputTypeCountNotificationsArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  where?: Prisma.NotificationWhereInput
+}
+
 
 export type PageSelect<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetSelect<{
   id?: boolean
@@ -2677,6 +2881,7 @@ export type PageSelect<ExtArgs extends runtime.Types.Extensions.InternalArgs = r
   permissions?: boolean | Prisma.Page$permissionsArgs<ExtArgs>
   versions?: boolean | Prisma.Page$versionsArgs<ExtArgs>
   comments?: boolean | Prisma.Page$commentsArgs<ExtArgs>
+  notifications?: boolean | Prisma.Page$notificationsArgs<ExtArgs>
   _count?: boolean | Prisma.PageCountOutputTypeDefaultArgs<ExtArgs>
 }, ExtArgs["result"]["page"]>
 
@@ -2777,6 +2982,7 @@ export type PageInclude<ExtArgs extends runtime.Types.Extensions.InternalArgs = 
   permissions?: boolean | Prisma.Page$permissionsArgs<ExtArgs>
   versions?: boolean | Prisma.Page$versionsArgs<ExtArgs>
   comments?: boolean | Prisma.Page$commentsArgs<ExtArgs>
+  notifications?: boolean | Prisma.Page$notificationsArgs<ExtArgs>
   _count?: boolean | Prisma.PageCountOutputTypeDefaultArgs<ExtArgs>
 }
 export type PageIncludeCreateManyAndReturn<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
@@ -2804,6 +3010,7 @@ export type $PagePayload<ExtArgs extends runtime.Types.Extensions.InternalArgs =
     permissions: Prisma.$PagePermissionPayload<ExtArgs>[]
     versions: Prisma.$PageVersionPayload<ExtArgs>[]
     comments: Prisma.$CommentPayload<ExtArgs>[]
+    notifications: Prisma.$NotificationPayload<ExtArgs>[]
   }
   scalars: runtime.Types.Extensions.GetPayloadResult<{
     id: string
@@ -3232,6 +3439,7 @@ export interface Prisma__PageClient<T, Null = never, ExtArgs extends runtime.Typ
   permissions<T extends Prisma.Page$permissionsArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.Page$permissionsArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$PagePermissionPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
   versions<T extends Prisma.Page$versionsArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.Page$versionsArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$PageVersionPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
   comments<T extends Prisma.Page$commentsArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.Page$commentsArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$CommentPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
+  notifications<T extends Prisma.Page$notificationsArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.Page$notificationsArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$NotificationPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
   /**
    * Attaches callbacks for the resolution and/or rejection of the Promise.
    * @param onfulfilled The callback to execute when the Promise is resolved.
@@ -3835,6 +4043,30 @@ export type Page$commentsArgs<ExtArgs extends runtime.Types.Extensions.InternalA
   take?: number
   skip?: number
   distinct?: Prisma.CommentScalarFieldEnum | Prisma.CommentScalarFieldEnum[]
+}
+
+/**
+ * Page.notifications
+ */
+export type Page$notificationsArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  /**
+   * Select specific fields to fetch from the Notification
+   */
+  select?: Prisma.NotificationSelect<ExtArgs> | null
+  /**
+   * Omit specific fields from the Notification
+   */
+  omit?: Prisma.NotificationOmit<ExtArgs> | null
+  /**
+   * Choose, which related nodes to fetch as well
+   */
+  include?: Prisma.NotificationInclude<ExtArgs> | null
+  where?: Prisma.NotificationWhereInput
+  orderBy?: Prisma.NotificationOrderByWithRelationInput | Prisma.NotificationOrderByWithRelationInput[]
+  cursor?: Prisma.NotificationWhereUniqueInput
+  take?: number
+  skip?: number
+  distinct?: Prisma.NotificationScalarFieldEnum | Prisma.NotificationScalarFieldEnum[]
 }
 
 /**

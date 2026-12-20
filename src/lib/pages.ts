@@ -1,6 +1,7 @@
 import { prisma } from "./db";
 import { plainText } from "./plain-text";
 import { HttpError } from "./http";
+import { canEditWorkspace, getRole } from "./members";
 import { canWritePage, filterVisiblePages, hiddenByAncestors } from "./perm";
 
 /**
@@ -160,6 +161,8 @@ export async function createPage(input: NewPage, user: { id: string }) {
       if (input.normalizeProps) rowProps = input.normalizeProps(parent.databaseSchema ? JSON.parse(parent.databaseSchema) : [], rowProps || {});
       rowProps = { ...(rowProps || {}), __id: await nextRowId(parent.id) };
     }
+  } else if (!canEditWorkspace(await getRole(input.workspaceId, user.id))) {
+    throw new HttpError(403, "Con il ruolo di lettore non puoi creare pagine");
   }
   return prisma.page.create({
     data: {
@@ -178,8 +181,8 @@ export async function createPage(input: NewPage, user: { id: string }) {
       properties: rowProps ? JSON.stringify(rowProps) : null,
       content: JSON.stringify(input.content || []),
       plainText: plainText(JSON.stringify(input.content || [])),
-      // Regola §3.1: default PRIVATA, le righe di DB ereditano WORKSPACE
-      visibility: input.visibility || (parentIsDb ? "WORKSPACE" : "PRIVATE"),
+      // Default: visibile a tutti i membri del workspace (le privatezze si scelgono a mano)
+      visibility: input.visibility || "WORKSPACE",
     },
   });
 }

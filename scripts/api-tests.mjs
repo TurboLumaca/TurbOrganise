@@ -148,8 +148,10 @@ test("Pagine: CRUD, locking e privacy", async (t) => {
   let privatePage = "";
   let sharedPage = "";
 
-  await t.test("crea pagina → PRIVATE di default", async () => {
-    const r = await call("/api/pages", { method: "POST", jar: A.jar, body: { workspace_id: wsA.id, title: `P privata ${stamp}`, content: [{ id: "b1", type: "paragraph", content: [{ type: "text", text: "segreto", styles: {} }] }] } });
+  await t.test("crea pagina → WORKSPACE di default; PRIVATE se richiesto", async () => {
+    const d = await call("/api/pages", { method: "POST", jar: A.jar, body: { workspace_id: wsA.id, title: `P default ${stamp}` } });
+    assert.equal(d.data.visibility, "WORKSPACE");
+    const r = await call("/api/pages", { method: "POST", jar: A.jar, body: { workspace_id: wsA.id, title: `P privata ${stamp}`, visibility: "PRIVATE", content: [{ id: "b1", type: "paragraph", content: [{ type: "text", text: "segreto", styles: {} }] }] } });
     assert.equal(r.status, 200);
     privatePage = r.data.id;
     assert.equal(r.data.visibility, "PRIVATE");
@@ -201,6 +203,10 @@ test("Pagine: CRUD, locking e privacy", async (t) => {
     const r = await call("/api/pages", { method: "POST", jar: A.jar, body: { workspace_id: wsA.id, title: `P condivisa ${stamp}`, visibility: "RESTRICTED" } });
     sharedPage = r.data.id;
     assert.equal(r.status, 200);
+    const outsider = await call(`/api/pages/${sharedPage}/permissions`, { method: "POST", jar: A.jar, body: { email: `guest-${stamp}@example.com`, accessLevel: "EDITOR" } });
+    assert.equal(outsider.status, 400, "si condivide solo con membri del workspace");
+    const add = await call("/api/users", { method: "POST", jar: A.jar, body: { workspace_id: wsA.id, email: `guest-${stamp}@example.com`, role: "VIEWER" } });
+    assert.equal(add.status, 200);
     const inv = await call(`/api/pages/${sharedPage}/permissions`, { method: "POST", jar: A.jar, body: { email: `guest-${stamp}@example.com`, accessLevel: "EDITOR" } });
     assert.equal(inv.status, 200);
     const g = await call(`/api/pages/${sharedPage}`, { jar: B.jar });
@@ -277,7 +283,10 @@ test("Commenti con @menzione, versioni, cestino", async (t) => {
     const c = await call(`/api/pages/${page}/comments`, { method: "POST", jar: A.jar, body: { body: `@Reviewer ${stamp} questo è un test di menzione` } });
     assert.equal(c.status, 200);
     const list = await call(`/api/pages/${page}/comments`, { jar: A.jar });
-    assert.ok(list.data.some((c) => c.body.startsWith("🔔")), "notifica menzione presente");
+    assert.ok(!list.data.some((c) => c.body.startsWith("🔔")), "niente più commenti finti per le notifiche");
+    const bId = (await db.query(`SELECT id FROM "User" WHERE email = $1`, [`cmtb-${stamp}@example.com`])).rows[0].id;
+    const n = (await db.query(`SELECT kind, text FROM notifications WHERE "userId" = $1`, [bId])).rows;
+    assert.ok(n.some((x) => x.kind === "comment_mention" && x.text.includes("menzionato")), "notifica di menzione creata");
   });
 
   await t.test("modifica contenuto → snapshot versione; ripristino funziona", async () => {
@@ -364,6 +373,187 @@ test("Commenti con @menzione, versioni, cestino", async (t) => {
     await call(`/api/pages/${page}`, { method: "DELETE", jar: A.jar });
     const purge = await call(`/api/trash?id=${page}`, { method: "DELETE", jar: A.jar });
     assert.equal(purge.status, 200);
+  });
+});
+
+test("Team: inviti, ruoli, membri", async (t) => {
+  const A = await ownerLogin();
+  // workspace dedicato: il limite di 3 persone non dipende dagli altri test
+  const wsA = (await call("/api/workspaces", { method: "POST", jar: A.jar, body: { name: `Team ${stamp}` } })).data;
+  const email = `nuovo-${stamp}@example.com`;
+  let token = "";
+  let invId = "";
+  const newbie = jar();
+  let newbieId = "";
+
+  await t.test("invito: solo owner/admin, email non valida → 400, risposta con link", async () => {
+    const bad = await call(`/api/workspaces/${wsA.id}/invitations`, { method: "POST", jar: A.jar, body: { email: "nonvalida", role: "EDITOR" } });
+    assert.equal(bad.status, 400);
+    const r = await call(`/api/workspaces/${wsA.id}/invitations`, { method: "POST", jar: A.jar, body: { email: email.toUpperCase(), role: "VIEWER" } });
+    assert.equal(r.status, 200, JSON.stringify(r.data));
+    assert.equal(r.data.email, email);
+    assert.equal(r.data.emailSent, false, "senza RESEND_API_KEY non parte nessuna email");
+    assert.match(r.data.url, /\/invite\/[\w-]+$/);
+    token = r.data.url.split("/invite/")[1];
+    invId = r.data.id;
+    const list = await call(`/api/workspaces/${wsA.id}/members`, { jar: A.jar });
+    assert.equal(list.data.myRole, "OWNER");
+    assert.ok(list.data.invitations.some((i) => i.id === invId), "invito in attesa visibile");
+  });
+
+  await t.test("reinvito sostituisce il precedente; token vecchio non vale più", async () => {
+    const r = await call(`/api/workspaces/${wsA.id}/invitations`, { method: "POST", jar: A.jar, body: { email, role: "VIEWER" } });
+    assert.equal(r.status, 200);
+    assert.equal((await call(`/api/invitations/${token}`)).status, 404);
+    token = r.data.url.split("/invite/")[1];
+    invId = r.data.id;
+  });
+
+  await t.test("pagina invito pubblica: dati dell'invito; token inventato → 404", async () => {
+    const g = await call(`/api/invitations/${token}`);
+    assert.equal(g.status, 200);
+    assert.equal(g.data.email, email);
+    assert.equal(g.data.role, "VIEWER");
+    assert.equal(g.data.hasAccount, false);
+    assert.equal((await call(`/api/invitations/inventato123`)).status, 404);
+  });
+
+  await t.test("accetta: crea l'account, entra come lettore, invito consumato", async () => {
+    const short = await call(`/api/invitations/${token}`, { method: "POST", jar: newbie, body: { name: "Nuovo", password: "corta" } });
+    assert.equal(short.status, 400);
+    const r = await call(`/api/invitations/${token}`, { method: "POST", jar: newbie, body: { name: `Nuovo ${stamp}`, password: "password-nuova" } });
+    assert.equal(r.status, 200, JSON.stringify(r.data));
+    assert.equal(r.data.slug, wsA.slug);
+    const u = await me(newbie);
+    assert.equal(u.email, email);
+    newbieId = u.id;
+    const ws = (await call("/api/workspaces", { jar: newbie })).data;
+    assert.deepEqual(ws.map((w) => [w.id, w.role]), [[wsA.id, "VIEWER"]]);
+    const nA = await call("/api/notifications", { jar: A.jar });
+    assert.ok(nA.data.items.some((x) => x.kind === "joined" && x.text.includes(`Nuovo ${stamp}`)), "chi invita viene avvisato");
+    assert.equal((await call(`/api/invitations/${token}`)).status, 404, "invito usato");
+    const again = await call(`/api/workspaces/${wsA.id}/invitations`, { method: "POST", jar: A.jar, body: { email, role: "EDITOR" } });
+    assert.equal(again.status, 409, "già membro");
+  });
+
+  await t.test("lettore: legge le pagine del workspace ma non modifica né crea; non gestisce membri", async () => {
+    const p = (await call("/api/pages", { method: "POST", jar: A.jar, body: { workspace_id: wsA.id, title: `Team ${stamp}`, visibility: "WORKSPACE" } })).data.id;
+    const g = await call(`/api/pages/${p}`, { jar: newbie });
+    assert.equal(g.status, 200);
+    assert.equal(g.data.canWrite, false);
+    const w = await call(`/api/pages/${p}`, { method: "PATCH", jar: newbie, body: { title: "no", force: true } });
+    assert.equal(w.status, 403);
+    const c = await call("/api/pages", { method: "POST", jar: newbie, body: { workspace_id: wsA.id, title: "mia" } });
+    assert.equal(c.status, 403, "il lettore non crea pagine");
+    const sub = await call("/api/pages", { method: "POST", jar: newbie, body: { workspace_id: wsA.id, parent_id: p, title: "sotto" } });
+    assert.equal(sub.status, 403);
+    const list = (await call(`/api/pages?workspace_id=${wsA.id}`, { jar: newbie })).data;
+    assert.equal(list.find((x) => x.id === p)?.canWrite, false);
+    const inv = await call(`/api/workspaces/${wsA.id}/invitations`, { method: "POST", jar: newbie, body: { email: `x-${stamp}@example.com` } });
+    assert.equal(inv.status, 403);
+    const m = await call(`/api/workspaces/${wsA.id}/members`, { jar: newbie });
+    assert.equal(m.status, 200);
+    assert.deepEqual(m.data.invitations, [], "il lettore non vede gli inviti");
+    // condivisione puntuale come EDITOR su una pagina RESTRICTED: può modificarla
+    const r = (await call("/api/pages", { method: "POST", jar: A.jar, body: { workspace_id: wsA.id, title: `Solo per te ${stamp}`, visibility: "RESTRICTED" } })).data.id;
+    assert.equal((await call(`/api/pages/${r}/permissions`, { method: "POST", jar: A.jar, body: { email, accessLevel: "EDITOR" } })).status, 200);
+    assert.equal((await call(`/api/pages/${r}`, { method: "PATCH", jar: newbie, body: { title: "ok", force: true } })).status, 200);
+  });
+
+  await t.test("cambio ruolo a editor → può modificare; il proprietario non si tocca", async () => {
+    const up = await call(`/api/workspaces/${wsA.id}/members`, { method: "PATCH", jar: A.jar, body: { userId: newbieId, role: "EDITOR" } });
+    assert.equal(up.status, 200);
+    const p = (await call("/api/pages", { method: "POST", jar: newbie, body: { workspace_id: wsA.id, title: `Da editor ${stamp}` } }));
+    assert.equal(p.status, 200, "l'editor crea pagine");
+    const own = await call(`/api/workspaces/${wsA.id}/members`, { method: "PATCH", jar: A.jar, body: { userId: A.user.id, role: "VIEWER" } });
+    assert.equal(own.status, 400);
+    const rm = await call(`/api/workspaces/${wsA.id}/members?user_id=${A.user.id}`, { method: "DELETE", jar: newbie });
+    assert.equal(rm.status, 400, "il proprietario non può essere rimosso");
+  });
+
+  await t.test("admin: invita editor/lettori ma non nomina admin né tocca altri admin", async () => {
+    await call(`/api/workspaces/${wsA.id}/members`, { method: "PATCH", jar: A.jar, body: { userId: newbieId, role: "ADMIN" } });
+    const okInv = await call(`/api/workspaces/${wsA.id}/invitations`, { method: "POST", jar: newbie, body: { email: `amico-${stamp}@example.com`, role: "EDITOR" } });
+    assert.equal(okInv.status, 200);
+    const adm = await call(`/api/workspaces/${wsA.id}/invitations`, { method: "POST", jar: newbie, body: { email: `boss-${stamp}@example.com`, role: "ADMIN" } });
+    assert.equal(adm.status, 403);
+    const rev = await call(`/api/workspaces/${wsA.id}/invitations?id=${okInv.data.id}`, { method: "DELETE", jar: newbie });
+    assert.equal(rev.status, 200);
+    assert.equal((await call(`/api/invitations/${okInv.data.url.split("/invite/")[1]}`)).status, 404, "invito revocato");
+  });
+
+  await t.test("account esistente: deve accedere; email diversa → 403; rimozione toglie le condivisioni", async () => {
+    const other = await guestLogin(`altro-${stamp}@example.com`, `Altro ${stamp}`);
+    const r = await call(`/api/workspaces/${wsA.id}/invitations`, { method: "POST", jar: A.jar, body: { email: `altro-${stamp}@example.com`, role: "EDITOR" } });
+    const tk = r.data.url.split("/invite/")[1];
+    assert.equal((await call(`/api/invitations/${tk}`)).data.hasAccount, true);
+    const anon = await call(`/api/invitations/${tk}`, { method: "POST", jar: jar(), body: { name: "x", password: "password-xx" } });
+    assert.equal(anon.status, 409);
+    const wrong = await call(`/api/invitations/${tk}`, { method: "POST", jar: newbie, body: {} });
+    assert.equal(wrong.status, 403);
+    const ok = await call(`/api/invitations/${tk}`, { method: "POST", jar: other.jar, body: {} });
+    assert.equal(ok.status, 200);
+    const full = await call(`/api/workspaces/${wsA.id}/invitations`, { method: "POST", jar: A.jar, body: { email: `quarto-${stamp}@example.com`, role: "VIEWER" } });
+    assert.equal(full.status, 400, "massimo 3 persone per workspace");
+    // rimozione del membro (dal proprietario): niente più accesso né condivisioni
+    const before = Number((await db.query(`SELECT count(*) FROM page_permissions WHERE "userId" = $1`, [newbieId])).rows[0].count);
+    assert.ok(before >= 1);
+    const rm = await call(`/api/workspaces/${wsA.id}/members?user_id=${newbieId}`, { method: "DELETE", jar: A.jar });
+    assert.equal(rm.status, 200);
+    const after = Number((await db.query(`SELECT count(*) FROM page_permissions WHERE "userId" = $1`, [newbieId])).rows[0].count);
+    assert.equal(after, 0);
+    assert.equal((await call(`/api/pages?workspace_id=${wsA.id}`, { jar: newbie })).status, 403);
+    // uscita volontaria
+    const leave = await call(`/api/workspaces/${wsA.id}/members?user_id=${other.user.id}`, { method: "DELETE", jar: other.jar });
+    assert.equal(leave.status, 200);
+  });
+});
+
+test("Notifiche: menzioni nella pagina, risposte, lettura", async (t) => {
+  const A = await ownerLogin();
+  const ws = (await call("/api/workspaces", { method: "POST", jar: A.jar, body: { name: `Notifiche ${stamp}` } })).data;
+  const B = await guestLogin(`notif-${stamp}@example.com`, `Notifo ${stamp}`);
+  assert.equal((await call("/api/users", { method: "POST", jar: A.jar, body: { workspace_id: ws.id, email: B.user.email, role: "EDITOR" } })).status, 200);
+  const page = (await call("/api/pages", { method: "POST", jar: A.jar, body: { workspace_id: ws.id, title: `Con menzione ${stamp}` } })).data.id;
+  const mention = { type: "paragraph", content: [{ type: "text", text: "ciao ", styles: {} }, { type: "mention", props: { userId: B.user.id, user: B.user.name } }] };
+
+  await t.test("menzione @persona nel testo della pagina → una notifica (non ripetuta ai salvataggi successivi)", async () => {
+    await call(`/api/pages/${page}`, { method: "PATCH", jar: A.jar, body: { content: [mention], force: true } });
+    await call(`/api/pages/${page}`, { method: "PATCH", jar: A.jar, body: { content: [mention, { type: "paragraph", content: "altro" }], force: true } });
+    const r = await call("/api/notifications", { jar: B.jar });
+    assert.equal(r.status, 200);
+    const mine = r.data.items.filter((x) => x.kind === "mention" && x.pageId === page);
+    assert.equal(mine.length, 1);
+    assert.ok(r.data.unread >= 1);
+    assert.equal(mine[0].workspaceSlug, ws.slug);
+  });
+
+  await t.test("menzione di chi non può leggere la pagina → nessuna notifica", async () => {
+    const priv = (await call("/api/pages", { method: "POST", jar: A.jar, body: { workspace_id: ws.id, title: "segreta", visibility: "PRIVATE" } })).data.id;
+    await call(`/api/pages/${priv}`, { method: "PATCH", jar: A.jar, body: { content: [mention], force: true } });
+    const r = await call("/api/notifications", { jar: B.jar });
+    assert.ok(!r.data.items.some((x) => x.pageId === priv));
+  });
+
+  await t.test("risposta in un thread → notifica a chi aveva scritto", async () => {
+    const root = await call(`/api/pages/${page}/comments`, { method: "POST", jar: B.jar, body: { body: "domanda" } });
+    await call(`/api/pages/${page}/comments`, { method: "POST", jar: A.jar, body: { body: "risposta", parentId: root.data.id } });
+    const r = await call("/api/notifications", { jar: B.jar });
+    assert.ok(r.data.items.some((x) => x.kind === "reply"));
+    const ra = await call("/api/notifications", { jar: A.jar });
+    assert.ok(!ra.data.items.some((x) => x.kind === "reply" && x.pageId === page), "nessuna notifica a se stessi");
+  });
+
+  await t.test("segna come letta una / tutte; non si toccano quelle altrui", async () => {
+    const r = await call("/api/notifications", { jar: B.jar });
+    const first = r.data.items[0].id;
+    await call("/api/notifications", { method: "PATCH", jar: A.jar, body: { ids: [first] } });
+    assert.equal((await call("/api/notifications", { jar: B.jar })).data.items[0].read, false, "A non legge le notifiche di B");
+    await call("/api/notifications", { method: "PATCH", jar: B.jar, body: { ids: [first] } });
+    assert.equal((await call("/api/notifications", { jar: B.jar })).data.items.find((x) => x.id === first).read, true);
+    await call("/api/notifications", { method: "PATCH", jar: B.jar, body: {} });
+    assert.equal((await call("/api/notifications", { jar: B.jar })).data.unread, 0);
+    assert.equal((await call("/api/notifications")).status, 401);
   });
 });
 
@@ -460,7 +650,7 @@ test("MCP Server (JSON-RPC)", async (t) => {
     const bad = await fetch(`${BASE}/api/mcp?token=ncl_sbagliato`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
     assert.equal(bad.status, 401);
     const call2 = async (name, args) => (await jsonrpc(bearer, "tools/call", { name, arguments: args })).data.result;
-    const db = JSON.parse((await call2("create_database", { title: `Tasks ${stamp}`, schema: [{ name: "Stato", type: "select", options: ["Da fare", "Fatto"] }, { name: "Punti", type: "number" }] })).content[0].text);
+    const db = JSON.parse((await call2("create_database", { workspace_id: wsA.id, title: `Tasks ${stamp}`, schema: [{ name: "Stato", type: "select", options: ["Da fare", "Fatto"] }, { name: "Punti", type: "number" }] })).content[0].text);
     const row = JSON.parse((await call2("create_page", { parent_id: db.id, title: "Riga uno", properties: { Stato: "Da fare", Punti: 3 } })).content[0].text);
     const wrong = await call2("create_page", { parent_id: db.id, title: "x", properties: { Stato: "Boh" } });
     assert.equal(wrong.isError, true, "opzione select non valida rifiutata");
@@ -468,7 +658,7 @@ test("MCP Server (JSON-RPC)", async (t) => {
     const g = JSON.parse((await call2("get_page", { page_id: db.id })).content[0].text);
     assert.equal(g.rows[0].properties.Stato, "Fatto");
     assert.equal(g.rows[0].properties.Punti, 3, "proprietà unite, non sostituite");
-    const ld = JSON.parse((await call2("list_databases", {})).content[0].text);
+    const ld = JSON.parse((await call2("list_databases", { workspace_id: wsA.id })).content[0].text);
     assert.ok(ld.some((d) => d.id === db.id));
     await call2("append_content", { page_id: pageId, markdown_content: "Coda aggiunta" });
     const gp = JSON.parse((await call2("get_page", { page_id: pageId })).content[0].text);

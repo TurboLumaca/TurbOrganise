@@ -53,7 +53,7 @@ export const TOOL_DEFS = [
   {
     name: "create_page",
     description:
-      "Crea una pagina dal Markdown. Se parent_id è un database la pagina diventa una riga e 'properties' imposta le colonne (chiave = nome della colonna). Senza visibility la pagina è PRIVATE (solo tua), le righe di database sono WORKSPACE.",
+      "Crea una pagina dal Markdown. Se parent_id è un database la pagina diventa una riga e 'properties' imposta le colonne (chiave = nome della colonna). Senza visibility la pagina è WORKSPACE (visibile ai membri del workspace); PRIVATE = solo tua.",
     inputSchema: {
       type: "object",
       properties: {
@@ -145,10 +145,12 @@ async function resolveWorkspace(workspaceId: string | undefined, userId: string)
     if (!m) throw new Error("Workspace non accessibile");
     return { id: m.workspace.id, slug: m.workspace.slug };
   }
-  const ms = await prisma.workspaceMember.findMany({ where: { userId }, include: { workspace: true } });
+  const ms = await prisma.workspaceMember.findMany({ where: { userId }, include: { workspace: true }, orderBy: { workspace: { createdAt: "asc" } } });
   if (ms.length === 0) throw new Error("Nessun workspace disponibile");
-  if (ms.length > 1) throw new Error("Hai più workspace: indica workspace_id (usa list_workspaces)");
-  return { id: ms[0].workspace.id, slug: ms[0].workspace.slug };
+  // Più workspace: senza workspace_id si usa il primo di cui si è proprietari (lo spazio personale)
+  const pick = ms.length === 1 ? ms[0] : ms.find((m) => m.role === "OWNER");
+  if (!pick) throw new Error("Hai più workspace: indica workspace_id (usa list_workspaces)");
+  return { id: pick.workspace.id, slug: pick.workspace.slug };
 }
 
 async function pageUrl(page: { id: string; workspaceId: string }, base: string) {

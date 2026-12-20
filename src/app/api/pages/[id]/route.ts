@@ -8,6 +8,7 @@ import { duplicateName } from "@/lib/db-schema";
 import { canWritePage, pageAccess } from "@/lib/perm";
 import { ConflictError, archiveTree, snapshotVersion, updatePageLocked } from "@/lib/pages";
 import { purgeOrphanFiles } from "@/lib/files";
+import { mentionedUserIds, notify } from "@/lib/notify";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -159,6 +160,14 @@ export const PATCH = route(async (req: NextRequest, ctx: Ctx) => {
   }
   const contentChanged = content !== undefined || append !== null;
   const finalContent = content !== undefined ? JSON.stringify(content) : updated.content;
+
+  // @menzioni nuove nel testo della pagina → notifica a chi è stato aggiunto
+  if (contentChanged && finalContent) {
+    const before = mentionedUserIds(page.content);
+    const added = [...mentionedUserIds(finalContent)].filter((u) => !before.has(u));
+    if (added.length)
+      await notify(added, { kind: "mention", actor: user, pageId: id, text: `${user.name} ti ha menzionato in «${updated.title}»`, origin: req.nextUrl.origin }).catch(() => 0);
+  }
 
   // Snapshot cronologia versioni quando cambia il contenuto (nuovo snapshot ogni 10 minuti, altrimenti aggiorna l'ultimo)
   if (contentChanged && finalContent) {

@@ -10,6 +10,7 @@ export async function GET() {
   const memberships = await prisma.workspaceMember.findMany({
     where: { userId: user.id },
     include: { workspace: true },
+    orderBy: { workspace: { createdAt: "asc" } },
   });
   return NextResponse.json(
     memberships.map((m) => ({

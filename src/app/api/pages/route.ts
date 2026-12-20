@@ -37,7 +37,7 @@ export async function GET(req: NextRequest) {
     visible.map((p) => ({
       ...p,
       ...("properties" in p ? { properties: p.properties ? JSON.parse(p.properties as string) : null } : {}),
-      canWrite: p.createdBy === user.id || p.visibility === "WORKSPACE",
+      canWrite: membership.role !== "VIEWER" && (p.createdBy === user.id || p.visibility === "WORKSPACE"),
     }))
   );
 }

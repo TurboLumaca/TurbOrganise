@@ -3,6 +3,7 @@ import { prisma } from "@/lib/db";
 import { z } from "zod";
 import { bodyOf, route } from "@/lib/http";
 import { getCurrentUser } from "@/lib/auth";
+import { assertCanAssign, assertSeat, canManage, requireRole } from "@/lib/members";
 
 /** GET /api/users?workspace_id=... — membri del workspace (per menzioni, assegnatari, inviti) */
 export async function GET(req: NextRequest) {
@@ -21,21 +22,23 @@ export async function GET(req: NextRequest) {
   return NextResponse.json(members.map((m) => ({ ...m.user, role: m.role })));
 }
 
-/** POST /api/users — aggiunge un utente esistente al workspace (per email) */
+/** POST /api/users — aggiunge subito al workspace un utente già registrato (per email). Per chi non ha account: inviti. */
 export const POST = route(async (req: NextRequest) => {
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: "Non autenticato" }, { status: 401 });
-  const { workspace_id, email } = await bodyOf(req, z.object({ workspace_id: z.string().min(1), email: z.string().min(3).max(200) }));
-  const membership = await prisma.workspaceMember.findUnique({
-    where: { workspaceId_userId: { workspaceId: workspace_id, userId: user.id } },
-  });
-  if (!membership || membership.role === "MEMBER")
-    return NextResponse.json({ error: "Solo OWNER/ADMIN possono invitare" }, { status: 403 });
+  const { workspace_id, email, role } = await bodyOf(
+    req,
+    z.object({ workspace_id: z.string().min(1), email: z.string().min(3).max(200), role: z.enum(["ADMIN", "EDITOR", "VIEWER"]).default("EDITOR") })
+  );
+  const me = await requireRole(workspace_id, user.id, canManage, "Solo proprietario e admin possono invitare");
+  assertCanAssign(me, null, role);
   const target = await prisma.user.findUnique({ where: { email: email.trim().toLowerCase() } });
-  if (!target) return NextResponse.json({ error: "Utente non trovato: chiedi di effettuare prima il login con questa email" }, { status: 404 });
+  if (!target) return NextResponse.json({ error: "Utente non trovato: mandagli un invito" }, { status: 404 });
+  if (!(await prisma.workspaceMember.findUnique({ where: { workspaceId_userId: { workspaceId: workspace_id, userId: target.id } } })))
+    await assertSeat(workspace_id, target.email);
   await prisma.workspaceMember.upsert({
     where: { workspaceId_userId: { workspaceId: workspace_id, userId: target.id } },
-    create: { workspaceId: workspace_id, userId: target.id, role: "MEMBER" },
+    create: { workspaceId: workspace_id, userId: target.id, role },
     update: {},
   });
   return NextResponse.json({ ok: true });

@@ -2,6 +2,8 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { motion } from "motion/react";
+import { ROLE_LABEL } from "./MembersSection";
+import NotificationsMenu from "./NotificationsMenu";
 import {
   ChevronRight,
   FileText,
@@ -499,7 +501,7 @@ export default function Sidebar(props: SidebarProps) {
                   className={w.slug === currentWorkspace?.slug ? "font-semibold text-app-accent" : ""}
                 >
                   <span className="truncate">{w.name}</span>
-                  <span className="ml-auto text-[10px] text-app-text3">{w.role.toLowerCase()}</span>
+                  <span className="ml-auto text-[10px] text-app-text3">{(ROLE_LABEL[w.role] ?? w.role).toLowerCase()}</span>
                 </DropdownMenuItem>
               ))}
               <DropdownMenuSeparator />
@@ -515,6 +517,7 @@ export default function Sidebar(props: SidebarProps) {
           {navItems.map((it) => (
             <NavRow key={it.label} icon={it.icon} label={it.label} active={it.active} href={it.href} onClick={it.onClick} />
           ))}
+          <NotificationsMenu slug={slug} onNavigate={onNavigate} />
         </nav>
 
         <div

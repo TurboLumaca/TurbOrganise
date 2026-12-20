@@ -16,6 +16,9 @@ export const POST = route(async (req: NextRequest, ctx: Ctx) => {
   const { email, accessLevel } = await bodyOf(req, z.object({ email: z.string().min(3).max(200), accessLevel: z.string().optional() }));
   const target = await prisma.user.findUnique({ where: { email: email.trim().toLowerCase() } });
   if (!target) return NextResponse.json({ error: "Utente non trovato" }, { status: 404 });
+  const page = await prisma.page.findUnique({ where: { id }, select: { workspaceId: true } });
+  const member = page && (await prisma.workspaceMember.findUnique({ where: { workspaceId_userId: { workspaceId: page.workspaceId, userId: target.id } } }));
+  if (!member) return NextResponse.json({ error: "Questa persona non è nel workspace: invitala prima da Impostazioni → Membri" }, { status: 400 });
   await prisma.pagePermission.upsert({
     where: { pageId_userId: { pageId: id, userId: target.id } },
     create: { pageId: id, userId: target.id, accessLevel: accessLevel === "VIEWER" ? "VIEWER" : "EDITOR" },

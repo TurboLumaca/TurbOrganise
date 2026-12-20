@@ -5,15 +5,13 @@ import { api, WorkspaceInfo } from "./types";
 import { InputDialog } from "./dialogs";
 import ProfileSection from "./ProfileSection";
 import ThemeSection from "./ThemeSection";
+import MembersSection, { ROLE_LABEL } from "./MembersSection";
 
 interface TokenT { id: string; name: string; lastUsedAt: string | null; createdAt: string }
-interface MemberT { id: string; name: string; email: string; role: string }
 
-export default function SettingsView({ workspace, onRefreshWorkspaces }: { workspace: WorkspaceInfo; onRefreshWorkspaces: () => void }) {
+export default function SettingsView({ workspace, userId, onRefreshWorkspaces }: { workspace: WorkspaceInfo; userId?: string; onRefreshWorkspaces: () => void }) {
   const [tokens, setTokens] = useState<TokenT[]>([]);
   const [newToken, setNewToken] = useState<{ id: string; name: string; token: string } | null>(null);
-  const [members, setMembers] = useState<MemberT[]>([]);
-  const [inviteEmail, setInviteEmail] = useState("");
   const [msg, setMsg] = useState("");
   const [tokenName, setTokenName] = useState("");
   const [origin, setOrigin] = useState("");
@@ -26,14 +24,10 @@ export default function SettingsView({ workspace, onRefreshWorkspaces }: { works
   const loadTokens = useCallback(async () => {
     setTokens(await api<TokenT[]>("/api/tokens"));
   }, []);
-  const loadMembers = useCallback(async () => {
-    setMembers(await api<MemberT[]>(`/api/users?workspace_id=${workspace.id}`));
-  }, [workspace.id]);
 
   useEffect(() => {
     loadTokens().catch(() => setTokens([]));
-    loadMembers().catch(() => setMembers([]));
-  }, [loadTokens, loadMembers]);
+  }, [loadTokens]);
 
   const createToken = async () => {
     const t = await api<{ id: string; name: string; token: string }>("/api/tokens", { method: "POST", body: JSON.stringify({ name: tokenName || "Claude MCP" }) });
@@ -57,7 +51,7 @@ export default function SettingsView({ workspace, onRefreshWorkspaces }: { works
       <section>
         <h1 className="text-2xl font-bold">Impostazioni</h1>
         <p className="mt-1 text-sm text-app-text2">
-          {workspace.name}, ruolo {workspace.role.toLowerCase()}
+          {workspace.name}, ruolo {(ROLE_LABEL[workspace.role] ?? workspace.role).toLowerCase()}
         </p>
       </section>
 
@@ -142,48 +136,7 @@ export default function SettingsView({ workspace, onRefreshWorkspaces }: { works
         </div>
       </section>
 
-      {/* Membri */}
-      <section className={section}>
-        <h2 className="jv-label mb-1">Membri del workspace</h2>
-        <p className="mb-4 text-xs text-app-text2">Invita utenti già registrati con la loro email.</p>
-        <div className="mb-4 space-y-2">
-          {members.map((m) => (
-            <div key={m.id} className="flex items-center gap-3 text-sm">
-              <span className="neu-raised flex size-8 items-center justify-center rounded-full text-xs font-semibold text-app-accent">
-                {m.name[0]?.toUpperCase()}
-              </span>
-              <span className="min-w-0 flex-1 truncate">
-                {m.name} <span className="text-xs text-app-text3">{m.email}</span>
-              </span>
-              <span className="neu-badge jv-num">{m.role}</span>
-            </div>
-          ))}
-        </div>
-        <div className="flex flex-wrap gap-2">
-          <input
-            value={inviteEmail}
-            onChange={(e) => setInviteEmail(e.target.value)}
-            placeholder="email@utente.it"
-            aria-label="Email della persona da invitare"
-            className="h-9 min-w-40 flex-1 text-sm outline-none"
-          />
-          <button
-            onClick={async () => {
-              try {
-                await api("/api/users", { method: "POST", body: JSON.stringify({ workspace_id: workspace.id, email: inviteEmail }) });
-                setInviteEmail("");
-                setMsg("Utente invitato al workspace.");
-                loadMembers();
-              } catch (e) {
-                setMsg((e as Error).message);
-              }
-            }}
-            className="neu-btn jv-btn-primary h-9 px-4 text-sm"
-          >
-            Invita
-          </button>
-        </div>
-      </section>
+      <MembersSection workspaceId={workspace.id} userId={userId} onLeft={() => { window.location.href = "/"; }} />
 
       {/* Workspace */}
       <section className={section}>

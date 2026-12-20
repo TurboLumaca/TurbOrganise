@@ -33,6 +33,11 @@ export type Workspace = Prisma.WorkspaceModel
  */
 export type WorkspaceMember = Prisma.WorkspaceMemberModel
 /**
+ * Model Invitation
+ * 
+ */
+export type Invitation = Prisma.InvitationModel
+/**
  * Model Page
  * 
  */
@@ -52,6 +57,11 @@ export type PageVersion = Prisma.PageVersionModel
  * 
  */
 export type Comment = Prisma.CommentModel
+/**
+ * Model Notification
+ * 
+ */
+export type Notification = Prisma.NotificationModel
 /**
  * Model LoginAttempt
  * 
