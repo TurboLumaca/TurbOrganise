@@ -1,5 +1,5 @@
 /**
- * Test browser: la vista Lista mostra le proprietà accanto al titolo.
+ * Test browser: la vista Lista mostra le proprietà in colonne allineate con intestazione.
  * Richiede un database di prova vuoto.
  * Uso: BASE_URL=http://localhost:8080 node scripts/p6-e2e.mjs
  */
@@ -49,7 +49,13 @@ try {
   const rows = page.locator('[data-testid="db-list-row"]');
   const r1 = rows.filter({ hasText: "Libro uno" });
   const t1 = await r1.innerText();
-  check("valori visibili", t1.includes("Autore") && t1.includes("Rossi") && t1.includes("Stato") && t1.includes("Letto"), t1);
+  const head = await page.getByTestId("db-list-head").innerText();
+  check("intestazione colonne fissa", head.includes("Autore") && head.includes("Stato"), head);
+  check("valori visibili", t1.includes("Rossi") && t1.includes("Letto"), t1);
+  const xs = await page.evaluate(() => [...document.querySelectorAll('[data-testid="db-list-head"] [data-col], [data-row-id] [data-col]')].map((e) => [e.dataset.col, Math.round(e.getBoundingClientRect().left)]));
+  const byCol = {};
+  xs.forEach(([c, x]) => (byCol[c] ||= new Set()).add(x));
+  check("colonne allineate fra le righe", Object.values(byCol).every((s) => s.size === 1), JSON.stringify(xs));
   const r2 = rows.filter({ hasText: "Libro due" });
   const w = await r2.evaluate((el) => ({ sw: el.scrollWidth, cw: el.clientWidth }));
   check("valore lungo troncato (niente overflow)", w.sw <= w.cw + 1, JSON.stringify(w));

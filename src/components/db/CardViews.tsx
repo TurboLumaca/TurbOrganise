@@ -17,13 +17,48 @@ interface Common {
   onAdd?: (preset?: Record<string, unknown>) => void;
 }
 
-/** Vista Lista (Notion): icona e titolo a sinistra, proprietà visibili a destra, una riga per pagina. */
+const EMPTY_ALWAYS = ["formula", "created_time", "created_by", "last_edited", "id"];
+
+function isEmptyValue(c: DbColumn, v: unknown) {
+  if (EMPTY_ALWAYS.includes(c.type)) return false;
+  return v === null || v === undefined || v === "" || v === false || (Array.isArray(v) && v.length === 0);
+}
+
+function colWidth(c: DbColumn) {
+  switch (c.type) {
+    case "number": case "checkbox": case "id": return 96;
+    case "date": case "created_time": case "last_edited": return 150;
+    case "status": case "select": return 170;
+    case "text":  case "url": case "email": case "phone": return 220;
+    default: return 180;
+  }
+}
+
+/** Testo semplice del valore, usato come tooltip quando la cella viene troncata. */
+function tipOf(v: unknown): string | undefined {
+  if (v === null || v === undefined || typeof v === "object" && !Array.isArray(v)) return undefined;
+  const t = Array.isArray(v) ? v.filter((x) => typeof x !== "object").join(", ") : String(v);
+  return t || undefined;
+}
+
+/** Vista Lista (Notion/AFFiNE): tabella compatta con titolo a sinistra e una colonna allineata per ogni proprietà visibile. */
 export function ListView({
   groups, groupColumn, collapsed, onToggleGroup, ...p
 }: Common & { groups: RowGroup[] | null; groupColumn: DbColumn | null; collapsed: string[]; onToggleGroup: (k: string) => void }) {
-  if (groups && groupColumn) {
-    return (
-      <div className="space-y-4" data-testid="db-list">
+  const cols = p.columns;
+  const template = `minmax(240px, 1fr) ${cols.map((c) => `${colWidth(c)}px`).join(" ")}`;
+  const minWidth = 240 + cols.reduce((n, c) => n + colWidth(c), 0) + (cols.length + 1) * 12 + 12;
+  const header = (
+    <div className="db-list-head db-line" style={{ gridTemplateColumns: template }} data-testid="db-list-head">
+      <span className="db-list-cell">Nome</span>
+      {cols.map((c) => (
+        <span key={c.id} className="db-list-cell" title={c.name} data-col={c.name}>{c.name}</span>
+      ))}
+    </div>
+  );
+  const body =
+    groups && groupColumn ? (
+      <div className="space-y-4">
         {groups.map((g) => (
           <section key={g.key} data-group={g.key}>
             <GroupHeader
@@ -33,54 +68,53 @@ export function ListView({
               onToggle={() => onToggleGroup(g.key)}
               onAdd={p.onAdd ? () => p.onAdd!({ [groupColumn.name]: g.value }) : undefined}
             />
-            {!collapsed.includes(g.key) && <ListBlock {...p} rows={g.rows} preset={{ [groupColumn.name]: g.value }} />}
+            {!collapsed.includes(g.key) && <ListBlock {...p} rows={g.rows} template={template} preset={{ [groupColumn.name]: g.value }} />}
           </section>
         ))}
       </div>
+    ) : (
+      <ListBlock {...p} template={template} />
     );
-  }
   return (
-    <div data-testid="db-list">
-      <ListBlock {...p} />
+    <div className="overflow-x-auto" data-testid="db-list">
+      <div style={{ minWidth }}>
+        {header}
+        {body}
+      </div>
     </div>
   );
 }
 
-function ListBlock({ rows, columns, ctxFor, onOpen, onAdd, preset }: Common & { preset?: Record<string, unknown> }) {
+function ListBlock({ rows, columns, ctxFor, onOpen, onAdd, preset, template }: Common & { preset?: Record<string, unknown>; template: string }) {
   return (
-    <ul className="db-line border-t">
+    <ul>
       {rows.map((r) => {
         const ctx = ctxFor(r);
-        const props = columns
-          .map((c) => ({ c, node: <PropValue col={c} row={r} ctx={ctx} /> }))
-          .filter(({ c }) => {
-            const v = r.properties?.[c.name];
-            if (["formula", "created_time", "created_by", "last_edited", "id"].includes(c.type)) return true;
-            return !(v === null || v === undefined || v === "" || v === false || (Array.isArray(v) && v.length === 0));
-          });
         return (
           <li key={r.id} className="db-line border-b">
             <button
               type="button"
               onClick={() => onOpen(r.id)}
-              className="flex min-h-9 w-full min-w-0 items-center gap-3 overflow-hidden px-1.5 py-1 text-left text-sm hover:bg-[var(--db-hover)]"
+              className="db-list-row text-left text-sm hover:bg-[var(--db-hover)]"
+              style={{ gridTemplateColumns: template }}
               data-testid="db-list-row"
               data-row-id={r.id}
             >
-              <span className="flex min-w-0 shrink-0 basis-2/5 items-center gap-2 sm:basis-1/3">
+              <span className="db-list-cell flex items-center gap-2" title={r.title || "Senza titolo"}>
                 <span className="shrink-0 text-[15px] leading-none text-app-text3">{r.icon || <FileText className="size-4" aria-hidden />}</span>
                 <span className="truncate font-medium">{r.title || "Senza titolo"}</span>
               </span>
-              {props.length > 0 && (
-                <span className="flex min-w-0 flex-1 flex-wrap items-center justify-end gap-x-3 gap-y-0.5 overflow-hidden" data-testid="db-list-props">
-                  {props.map(({ c, node }) => (
-                    <span key={c.id} className="flex min-w-0 max-w-[16rem] items-center gap-1.5" title={c.name}>
-                      <span className="shrink-0 text-[11px] text-app-text3">{c.name}</span>
-                      <span className="flex min-w-0 overflow-hidden">{node}</span>
+              {columns.map((c) => {
+                const v = r.properties?.[c.name];
+                if (isEmptyValue(c, v)) return <span key={c.id} className="db-list-cell" data-col={c.name} />;
+                return (
+                  <span key={c.id} className="db-list-cell flex items-center" title={tipOf(v)} data-col={c.name}>
+                    <span className="flex min-w-0 max-w-full overflow-hidden">
+                      <PropValue col={c} row={r} ctx={ctx} />
                     </span>
-                  ))}
-                </span>
-              )}
+                  </span>
+                );
+              })}
             </button>
           </li>
         );
