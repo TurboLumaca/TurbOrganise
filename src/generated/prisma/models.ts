@@ -11,6 +11,7 @@
 export type * from './models/User'
 export type * from './models/Workspace'
 export type * from './models/WorkspaceMember'
+export type * from './models/Invitation'
 export type * from './models/Page'
 export type * from './models/PagePermission'
 export type * from './models/PageVersion'

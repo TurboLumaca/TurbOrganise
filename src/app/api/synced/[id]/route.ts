@@ -2,13 +2,14 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { getCurrentUser } from "@/lib/auth";
 
-async function load(id: string, userId: string) {
+async function load(id: string, userId: string, write = false) {
   const rec = await prisma.syncedBlock.findUnique({ where: { id } });
   if (!rec) return null;
   const member = await prisma.workspaceMember.findUnique({
     where: { workspaceId_userId: { workspaceId: rec.workspaceId, userId } },
   });
-  return member ? rec : null;
+  if (!member || (write && member.role === "VIEWER")) return null;
+  return rec;
 }
 
 export async function GET(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -23,7 +24,7 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
 export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: "Non autenticato" }, { status: 401 });
-  const rec = await load((await params).id, user.id);
+  const rec = await load((await params).id, user.id, true);
   if (!rec) return NextResponse.json({ error: "Non trovato" }, { status: 404 });
   const body = await req.json().catch(() => ({}));
   if (!Array.isArray(body.content)) return NextResponse.json({ error: "content deve essere un array" }, { status: 400 });

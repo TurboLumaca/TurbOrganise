@@ -66,8 +66,24 @@ export function SharePanel({ page, members, copied, onReload, onTogglePublic, on
           {page.permissions.map((p) => (
             <div key={p.userId} className="neu-raised flex items-center justify-between p-2 text-sm">
               <span className="truncate">
-                {p.name} <span className="text-[10px] text-app-text3">{p.accessLevel.toLowerCase()}</span>
+                {p.name} <span className="text-[10px] text-app-text3">{p.email}</span>
               </span>
+              {page.canWrite ? (
+                <select
+                  value={p.accessLevel}
+                  aria-label={`Accesso di ${p.name}`}
+                  onChange={async (e) => {
+                    await api(`/api/pages/${pageId}/permissions`, { method: "POST", body: JSON.stringify({ email: p.email, accessLevel: e.target.value }) });
+                    await onReload();
+                  }}
+                  className="ml-auto mr-2 p-1 text-[11px] outline-none"
+                >
+                  <option value="EDITOR">Può modificare</option>
+                  <option value="VIEWER">Sola lettura</option>
+                </select>
+              ) : (
+                <span className="text-[10px] text-app-text3">{p.accessLevel === "VIEWER" ? "sola lettura" : "può modificare"}</span>
+              )}
               {page.canWrite && (
                 <button
                   onClick={async () => { await fetch(`/api/pages/${pageId}/permissions?user_id=${p.userId}`, { method: "DELETE" }); await onReload(); }}
@@ -78,7 +94,7 @@ export function SharePanel({ page, members, copied, onReload, onTogglePublic, on
               )}
             </div>
           ))}
-          <ShareForm members={members} pageId={pageId} onDone={onReload} canWrite={page.canWrite} />
+          <ShareForm members={members} pageId={pageId} onDone={onReload} canWrite={page.canWrite} shared={new Set(page.permissions.map((x) => x.userId))} />
         </div>
       )}
       {page.visibility === "PRIVATE" && (
@@ -121,7 +137,7 @@ export function SharePanel({ page, members, copied, onReload, onTogglePublic, on
   );
 }
 
-function ShareForm({ members, pageId, onDone, canWrite }: { members: { id: string; name: string; email: string }[]; pageId: string; onDone: () => void; canWrite: boolean }) {
+function ShareForm({ members, pageId, onDone, canWrite, shared }: { members: { id: string; name: string; email: string }[]; pageId: string; onDone: () => void; canWrite: boolean; shared: Set<string> }) {
   const [email, setEmail] = useState("");
   const [level, setLevel] = useState("EDITOR");
   if (!canWrite) return null;
@@ -129,9 +145,10 @@ function ShareForm({ members, pageId, onDone, canWrite }: { members: { id: strin
     <div className="space-y-2 pt-2">
       <label className="jv-label text-xs" htmlFor="share-email">Invita per email</label>
       <select id="share-email" value={email} onChange={(e) => setEmail(e.target.value)} className="w-full p-2 text-xs outline-none">
-        <option value="">Scegli un membro</option>
-        {members.map((m) => <option key={m.id} value={m.email}>{m.email}</option>)}
+        <option value="">Scegli un membro del workspace</option>
+        {members.filter((m) => !shared.has(m.id)).map((m) => <option key={m.id} value={m.email}>{m.name} ({m.email})</option>)}
       </select>
+      <p className="text-[10px] leading-relaxed text-app-text3">Per condividere con chi non è nel workspace, invitalo prima da Impostazioni → Membri.</p>
       <select value={level} onChange={(e) => setLevel(e.target.value)} aria-label="Livello di accesso" className="w-full p-2 text-xs outline-none">
         <option value="EDITOR">Editor, può modificare</option>
         <option value="VIEWER">Viewer, sola lettura</option>
@@ -139,9 +156,13 @@ function ShareForm({ members, pageId, onDone, canWrite }: { members: { id: strin
       <button
         onClick={async () => {
           if (!email) return;
-          await api(`/api/pages/${pageId}/permissions`, { method: "POST", body: JSON.stringify({ email, accessLevel: level }) });
-          setEmail("");
-          onDone();
+          try {
+            await api(`/api/pages/${pageId}/permissions`, { method: "POST", body: JSON.stringify({ email, accessLevel: level }) });
+            setEmail("");
+            onDone();
+          } catch (e) {
+            alert((e as Error).message);
+          }
         }}
         className="neu-btn jv-btn-primary w-full py-2 text-xs"
       >

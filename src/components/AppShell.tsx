@@ -11,6 +11,7 @@ import HubView from "./HubView";
 import HomeView from "./HomeView";
 import TrashView from "./TrashView";
 import SettingsView from "./SettingsView";
+import { ROLE_LABEL } from "./MembersSection";
 import CommandPalette from "./CommandPalette";
 import { PagesContext } from "./PagesContext";
 import ViewErrorBoundary from "./ViewErrorBoundary";
@@ -216,7 +217,7 @@ export default function AppShell({
           <div className="min-w-0 shrink-0">
             <p className="truncate text-sm font-semibold text-app-text">{currentWs?.name || "Workspace"}</p>
             <p className="text-[11px] leading-tight text-app-text3">
-              {currentWs ? `Workspace · ${currentWs.role.toLowerCase()}` : ""}
+              {currentWs ? `Workspace · ${(ROLE_LABEL[currentWs.role] ?? currentWs.role).toLowerCase()}` : ""}
             </p>
           </div>
 
@@ -313,6 +314,7 @@ export default function AppShell({
               {view === "settings" && currentWs && (
                 <SettingsView
                   workspace={currentWs}
+                  userId={user?.id}
                   onRefreshWorkspaces={async () => {
                     const d = await api<{ user: UserInfo; workspaces: WorkspaceInfo[] }>("/api/auth");
                     setWorkspaces(d.workspaces);

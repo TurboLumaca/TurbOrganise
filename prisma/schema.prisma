@@ -43,6 +43,7 @@ model Workspace {
   owner   User              @relation("WorkspaceOwner", fields: [ownerId], references: [id])
   members WorkspaceMember[]
   pages   Page[]
+  invitations Invitation[]
 
   @@map("workspaces")
 }
@@ -50,13 +51,32 @@ model Workspace {
 model WorkspaceMember {
   workspaceId String
   userId      String
-  role        String // 'OWNER' | 'ADMIN' | 'MEMBER'
+  role        String // 'OWNER' | 'ADMIN' | 'EDITOR' | 'VIEWER'
 
   workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@id([workspaceId, userId])
   @@map("workspace_members")
+}
+
+// ---------- Inviti al workspace (link a token, scadenza 7 giorni) ----------
+model Invitation {
+  id         String    @id @default(cuid())
+  workspaceId String
+  email      String
+  role       String // 'ADMIN' | 'EDITOR' | 'VIEWER'
+  tokenHash  String    @unique
+  invitedBy  String
+  expiresAt  DateTime
+  acceptedAt DateTime?
+  createdAt  DateTime  @default(now())
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId])
+  @@index([email])
+  @@map("invitations")
 }
 
 // ---------- Pagine (documenti, database e righe di database) ----------

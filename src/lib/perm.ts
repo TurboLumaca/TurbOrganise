@@ -1,4 +1,5 @@
 import { prisma } from "./db";
+import { normRole } from "./members";
 
 export type UserRef = { id: string };
 
@@ -34,14 +35,17 @@ export async function canWritePage(pageId: string, user: UserRef): Promise<boole
 async function canWriteOwn(pageId: string, user: UserRef): Promise<boolean> {
   const page = await prisma.page.findUnique({ where: { id: pageId }, include: { permissions: true } });
   if (!page || page.isArchived) return false;
-  if (page.createdBy === user.id) return true;
-  if (page.visibility === "PRIVATE") return false;
-  if (page.visibility === "RESTRICTED")
-    return page.permissions.some((p) => p.userId === user.id && p.accessLevel === "EDITOR");
-  const m = await prisma.workspaceMember.findUnique({
+  // Condivisione puntuale come EDITOR: vale anche per chi nel workspace è lettore
+  if (page.visibility === "RESTRICTED" && page.permissions.some((p) => p.userId === user.id && p.accessLevel === "EDITOR")) return true;
+  // VIEWER del workspace: per il resto sola lettura, anche sulle pagine create prima del cambio di ruolo
+  const role = await prisma.workspaceMember.findUnique({
     where: { workspaceId_userId: { workspaceId: page.workspaceId, userId: user.id } },
   });
-  return !!m; // tutti i membri del workspace possono modificare (MVP)
+  if (normRole(role?.role) === "VIEWER") return false;
+  if (page.createdBy === user.id) return true;
+  if (page.visibility === "PRIVATE") return false;
+  if (page.visibility === "RESTRICTED") return false;
+  return !!role; // OWNER/ADMIN/EDITOR modificano le pagine condivise col workspace
 }
 
 export function filterVisiblePages<T extends { visibility: string; createdBy: string; id: string }>(
@@ -64,11 +68,13 @@ export async function canWriteMany(pageIds: string[], user: UserRef): Promise<bo
   if (pages.length !== new Set(pageIds).size) return false;
   if ((await hiddenByAncestors(pageIds, user.id)).size > 0) return false;
   const wsIds = [...new Set(pages.map((p) => p.workspaceId))];
-  const members = new Set(
-    (await prisma.workspaceMember.findMany({ where: { userId: user.id, workspaceId: { in: wsIds } } })).map((m) => m.workspaceId)
-  );
+  const ms = await prisma.workspaceMember.findMany({ where: { userId: user.id, workspaceId: { in: wsIds } } });
+  const members = new Set(ms.map((m) => m.workspaceId));
+  const viewerIn = new Set(ms.filter((m) => normRole(m.role) === "VIEWER").map((m) => m.workspaceId));
   return pages.every((p) => {
     if (p.isArchived) return false;
+    if (p.visibility === "RESTRICTED" && p.permissions.some((x) => x.userId === user.id && x.accessLevel === "EDITOR")) return true;
+    if (viewerIn.has(p.workspaceId)) return false;
     if (p.createdBy === user.id) return true;
     if (p.visibility === "PRIVATE") return false;
     if (p.visibility === "RESTRICTED") return p.permissions.some((x) => x.userId === user.id && x.accessLevel === "EDITOR");
