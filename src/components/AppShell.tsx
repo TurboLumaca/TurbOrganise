@@ -1,7 +1,6 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { MotionConfig } from "motion/react";
 import { ArrowLeft, ArrowRight, Plus, Search } from "lucide-react";
 import { formatShortcut } from "./editor/platform";
 import Sidebar, { SidebarMobile } from "./Sidebar";
@@ -202,7 +201,6 @@ export default function AppShell({
 
   return (
     <PagesContext.Provider value={{ pages, reload: loadPages }}>
-      <MotionConfig reducedMotion="user">
       <div className="flex h-dvh flex-col overflow-hidden">
         <header className="relative flex h-14 shrink-0 items-center gap-3 px-4 md:px-6">
           <div className="min-w-0 shrink-0">
@@ -352,7 +350,6 @@ export default function AppShell({
           </div>
         </div>
       )}
-      </MotionConfig>
     </PagesContext.Provider>
   );
 }

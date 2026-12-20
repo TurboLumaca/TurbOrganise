@@ -27,12 +27,12 @@ html.neu {
   --jv-amber-ink: #9a4513;
 
   /* Ombre: il cuore del tema */
-  --neu-raise: 8px 8px 18px var(--neu-dark), -8px -8px 18px var(--neu-light);
-  --neu-raise-sm: 4px 4px 9px var(--neu-dark), -4px -4px 9px var(--neu-light);
-  --neu-sink: inset 5px 5px 11px var(--neu-dark), inset -5px -5px 11px var(--neu-light);
-  --neu-sink-sm: inset 2px 2px 5px var(--neu-dark), inset -2px -2px 5px var(--neu-light);
-  --neu-side-shadow: 8px 0 18px -6px rgba(180, 184, 198, 0.85);
-  --neu-side-shadow-l: -8px 0 18px -6px rgba(180, 184, 198, 0.85);
+  --neu-raise: 6px 6px 12px var(--neu-dark), -6px -6px 12px var(--neu-light);
+  --neu-raise-sm: 3px 3px 6px var(--neu-dark), -3px -3px 6px var(--neu-light);
+  --neu-sink: inset 4px 4px 8px var(--neu-dark), inset -4px -4px 8px var(--neu-light);
+  --neu-sink-sm: inset 2px 2px 4px var(--neu-dark), inset -2px -2px 4px var(--neu-light);
+  --neu-side-shadow: 6px 0 12px -6px rgba(180, 184, 198, 0.85);
+  --neu-side-shadow-l: -6px 0 12px -6px rgba(180, 184, 198, 0.85);
 
   /* Alias semantichi usati dai componenti */
   --app-bg: var(--neu-base);
@@ -75,8 +75,8 @@ html.neu[data-theme="dark"] {
   --jv-inset: #1a1c21;
   --jv-amber: #e0a15c;
   --jv-amber-ink: #f0b877;
-  --neu-side-shadow: 8px 0 18px -6px rgba(0, 0, 0, 0.6);
-  --neu-side-shadow-l: -8px 0 18px -6px rgba(0, 0, 0, 0.6);
+  --neu-side-shadow: 6px 0 12px -6px rgba(0, 0, 0, 0.6);
+  --neu-side-shadow-l: -6px 0 12px -6px rgba(0, 0, 0, 0.6);
   --app-hover: rgba(255, 255, 255, 0.07);
   --app-active: rgba(255, 255, 255, 0.12);
   --app-border: rgba(255, 255, 255, 0.14);
@@ -386,6 +386,18 @@ a.neu-btn {
 }
 .neu-anim-content[data-state="open"] {
   animation: neu-pop-in 0.22s cubic-bezier(0.2, 0.9, 0.3, 1.2);
+}
+
+/* Transizioni d'ingresso in CSS (al posto di motion) */
+@keyframes anim-slide-in-right { from { transform: translateX(48px); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes anim-slide-in-left { from { transform: translateX(-48px); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes anim-pop-in { from { opacity: 0; transform: translateY(8px) scale(0.97); } to { opacity: 1; transform: none; } }
+.anim-slide-in-right { animation: anim-slide-in-right 0.22s cubic-bezier(0.2, 0.8, 0.3, 1); }
+.anim-slide-in-left { animation: anim-slide-in-left 0.22s cubic-bezier(0.2, 0.8, 0.3, 1); }
+.anim-pop-in { animation: anim-pop-in 0.2s cubic-bezier(0.2, 0.8, 0.3, 1); }
+.anim-fade-in { animation: neu-fade-in 0.18s ease; }
+@media (prefers-reduced-motion: reduce) {
+  .anim-slide-in-right, .anim-slide-in-left, .anim-pop-in, .anim-fade-in { animation: none; }
 }
 
 /* Editor a blocchi: stesso carattere del resto dell'app (niente Inter: −18 file di font) */

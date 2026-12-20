@@ -1,7 +1,6 @@
 "use client";
 
 import { useState } from "react";
-import { motion } from "motion/react";
 import { ArrowDown, ArrowUp, Eye, EyeOff, GripVertical, Maximize2, PanelRight, Pencil, PictureInPicture2, Plus, Trash2, X } from "lucide-react";
 import type { DbColumn } from "../types";
 import { VIEW_TYPES } from "./ViewTabs";
@@ -102,16 +101,12 @@ export default function SettingsPanel({
   const typeOf = (n: string) => columns.find((c) => c.name === n)?.type ?? "title";
 
   return (
-    <motion.aside
+    <aside
       role="complementary"
       aria-label="Impostazioni del database"
       data-testid="db-settings-panel"
-      className="db-line fixed bottom-0 right-0 top-0 z-30 flex w-full max-w-[360px] flex-col border-l bg-app-bg"
+      className="db-line anim-slide-in-right fixed bottom-0 right-0 top-0 z-30 flex w-full max-w-[360px] flex-col border-l bg-app-bg"
       style={{ boxShadow: "-12px 0 32px -12px rgba(15,15,20,0.22)" }}
-      initial={{ x: 380, opacity: 0 }}
-      animate={{ x: 0, opacity: 1 }}
-      exit={{ x: 380, opacity: 0 }}
-      transition={{ type: "spring", stiffness: 400, damping: 38 }}
     >
       <header className="db-line flex items-center justify-between border-b px-4 py-3">
         <h2 className="text-sm font-semibold">Impostazioni della vista</h2>
@@ -330,6 +325,6 @@ export default function SettingsPanel({
           )}
         </Section>
       </div>
-    </motion.aside>
+    </aside>
   );
 }

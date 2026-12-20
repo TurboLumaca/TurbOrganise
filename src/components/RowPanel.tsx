@@ -1,8 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { motion } from "motion/react";
-import { ChevronDown, ChevronsRight, Maximize2, PanelRight, PictureInPicture2, X } from "lucide-react";
+import { ChevronDown, TriangleAlert, ChevronsRight, Maximize2, PanelRight, PictureInPicture2, X } from "lucide-react";
 import Editor from "./Editor";
 import { toIds, toNamed } from "@/lib/db-schema";
 import { api, ApiError, DbColumn, propsDiff } from "./types";
@@ -42,6 +41,10 @@ export default function RowPanel({
   const [icon, setIcon] = useState("");
   const [blocks, setBlocks] = useState<PageData["content"]>([]);
   const [savedAt, setSavedAt] = useState<Date | null>(null);
+  // contenuto modificato altrove nel frattempo: non si sovrascrive mai in automatico (come in PageView)
+  const [conflict, setConflict] = useState(false);
+  const [editorNonce, setEditorNonce] = useState(0);
+  const conflictContent = useRef<PageData["content"] | null>(null);
 
   const versionRef = useRef(1);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -83,19 +86,19 @@ export default function RowPanel({
       const { properties, ...rest } = data;
       body = { ...rest, propertiesPatch: toIds(propsDiff(row?.properties, properties as Record<string, unknown>), columns) };
     }
-    if (body.content !== undefined) body = { ...body, expectedVersion: versionRef.current };
+    if (body.content !== undefined) body = body.force ? body : { ...body, expectedVersion: versionRef.current };
     try {
       const r = await api<{ version: number }>(`/api/pages/${rowId}`, { method: "PATCH", body: JSON.stringify(body) });
       versionRef.current = r.version;
+      if (body.content !== undefined) { conflictContent.current = null; setConflict(false); }
     } catch (e) {
       if (e instanceof ApiError && e.status === 409) {
-        // la riga è cambiata altrove: si ricarica e si riprova una volta con la versione attuale
-        const retry = await api<{ version: number }>(`/api/pages/${rowId}`, {
-          method: "PATCH",
-          body: JSON.stringify({ ...body, expectedVersion: Number(e.body.currentVersion) }),
-        });
-        versionRef.current = retry.version;
-      } else throw e;
+        // la riga è cambiata altrove: avviso con «ricarica» o «sovrascrivi», nessuna sovrascrittura silenziosa
+        if (body.content !== undefined) conflictContent.current = body.content as PageData["content"];
+        setConflict(true);
+        return;
+      }
+      throw e;
     }
     setSavedAt(new Date());
     if ("title" in data || "icon" in data) onChanged();
@@ -125,6 +128,17 @@ export default function RowPanel({
     }).catch(() => {});
   }, [rowId]);
 
+  const reloadAfterConflict = async () => {
+    conflictContent.current = null;
+    setConflict(false);
+    await load();
+    setEditorNonce((n) => n + 1);
+  };
+  const overwriteAfterConflict = () => {
+    const c = conflictContent.current;
+    if (c) void patchRow({ content: c, force: true });
+  };
+
   /** Salvataggio dalle celle delle proprietà (stesso editor della tabella). */
   const saveProps = (properties: Record<string, unknown>, extra?: Record<string, unknown>) => {
     void patchRow({ properties, ...(extra || {}) });
@@ -136,7 +150,7 @@ export default function RowPanel({
     if (mode !== "side") return;
     const onDown = (e: MouseEvent) => {
       const t = e.target as Element;
-      if (panelRef.current?.contains(t)) return;
+      if (!t.isConnected || panelRef.current?.contains(t)) return; // bersaglio già rimosso dal DOM (es. editor rimontato)
       if (t.closest?.("[data-row-id], [data-card-id], [data-radix-popper-content-wrapper], [role=menu], [role=dialog], [data-db-popover], .bn-container")) return;
       onClose();
     };
@@ -166,6 +180,14 @@ export default function RowPanel({
             <DropdownMenuItem onSelect={() => { onMode("page"); if (row) onExpand(row.id); }}><Maximize2 aria-hidden />Pagina intera</DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
+      )}
+      {conflict && (
+        <span className="neu-badge ml-2 text-[11px]" role="alert" data-testid="row-save-conflict" style={{ color: "var(--app-amber-ink)" }}>
+          <TriangleAlert className="size-3" aria-hidden />
+          Riga modificata altrove
+          <button onClick={() => void reloadAfterConflict()} className="ml-1 underline" data-testid="row-conflict-reload">ricarica</button>
+          <button onClick={overwriteAfterConflict} className="ml-1 underline" data-testid="row-conflict-overwrite">sovrascrivi</button>
+        </span>
       )}
       <span className="jv-num ml-auto pr-1 text-[11px] text-app-text3">
         {row && (savedAt ? `Salvata alle ${savedAt.toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" })}` : `Modificata ${new Date(row.updatedAt).toLocaleString("it-IT", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}`)}
@@ -215,46 +237,32 @@ export default function RowPanel({
 
       {/* Contenuto della riga (è una pagina vera) */}
       <div className="-mx-12 mt-4">
-        {row.canWrite ? <Editor initialContent={blocks} onChange={saveContent} /> : <Editor initialContent={blocks} readOnly />}
+        {row.canWrite ? <Editor key={editorNonce} initialContent={blocks} onChange={saveContent} /> : <Editor key={editorNonce} initialContent={blocks} readOnly />}
       </div>
     </div>
   );
 
   if (mode === "side") {
     return (
-      <motion.div
+      <div
         ref={panelRef}
-        className="db-line fixed bottom-0 right-0 top-0 z-40 flex w-full max-w-[min(820px,100vw)] flex-col border-l bg-app-bg"
+        className="db-line anim-slide-in-right fixed bottom-0 right-0 top-0 z-40 flex w-full max-w-[min(820px,100vw)] flex-col border-l bg-app-bg"
         style={{ boxShadow: "-12px 0 32px -12px rgba(15,15,20,0.25)" }}
-        initial={{ x: 60, opacity: 0 }}
-        animate={{ x: 0, opacity: 1 }}
-        exit={{ x: 60, opacity: 0 }}
-        transition={{ type: "spring", stiffness: 420, damping: 38 }}
         role="dialog"
         aria-label="Scheda della riga"
         data-peek="side"
       >
         {header}
         {body}
-      </motion.div>
+      </div>
     );
   }
 
   return (
     <div className="fixed inset-0 z-40 flex items-center justify-center p-4 md:p-8" onClick={onClose}>
-      <motion.div
-        className="absolute inset-0 bg-black/40"
-        initial={{ opacity: 0 }}
-        animate={{ opacity: 1 }}
-        exit={{ opacity: 0 }}
-        transition={{ duration: 0.18 }}
-      />
-      <motion.div
-        className="db-pop relative flex h-[min(88vh,1000px)] w-full max-w-[960px] flex-col overflow-hidden bg-app-bg"
-        initial={{ opacity: 0, scale: 0.97, y: 8 }}
-        animate={{ opacity: 1, scale: 1, y: 0 }}
-        exit={{ opacity: 0, scale: 0.98, y: 4 }}
-        transition={{ type: "spring", stiffness: 400, damping: 34 }}
+      <div className="anim-fade-in absolute inset-0 bg-black/40" />
+      <div
+        className="db-pop anim-pop-in relative flex h-[min(88vh,1000px)] w-full max-w-[960px] flex-col overflow-hidden bg-app-bg"
         onClick={(e) => e.stopPropagation()}
         role="dialog"
         aria-label="Scheda della riga"
@@ -262,7 +270,7 @@ export default function RowPanel({
       >
         {header}
         {body}
-      </motion.div>
+      </div>
     </div>
   );
 }
