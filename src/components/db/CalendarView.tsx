@@ -69,6 +69,8 @@ export default function CalendarView({
           <ChevronRight className="size-4" aria-hidden />
         </button>
       </div>
+      <div className="overflow-x-auto" data-testid="db-calendar-scroll">
+      <div className="min-w-[44rem]">
       <div className="db-line grid grid-cols-7 border-b text-[12px] text-app-text3">
         {["Lun", "Mar", "Mer", "Gio", "Ven", "Sab", "Dom"].map((d) => (
           <div key={d} className="px-2 py-1.5">{d}</div>
@@ -97,7 +99,7 @@ export default function CalendarView({
             >
               <div className="mb-1 flex h-6 items-center justify-between">
                 {onAdd ? (
-                  <button type="button" aria-label={`Nuova riga il ${key}`} className="db-tool size-6 min-w-6 p-0 opacity-0 group-hover/day:opacity-100 focus:opacity-100" onClick={() => onAdd(key)}>
+                  <button type="button" aria-label={`Nuova riga il ${key}`} className="db-tool size-6 min-w-6 p-0 opacity-100 md:opacity-0 md:group-hover/day:opacity-100 md:focus:opacity-100" onClick={() => onAdd(key)}>
                     <Plus className="size-3.5" aria-hidden />
                   </button>
                 ) : <span />}
@@ -128,6 +130,8 @@ export default function CalendarView({
             </div>
           );
         })}
+      </div>
+      </div>
       </div>
     </div>
   );

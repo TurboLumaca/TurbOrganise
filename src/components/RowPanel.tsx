@@ -173,7 +173,7 @@ export default function RowPanel({
           disabled={!row.canWrite}
           placeholder="Senza titolo"
           aria-label="Titolo della riga"
-          className="neu-bare w-full text-3xl font-bold outline-none"
+          className="neu-bare w-full min-w-0 text-2xl font-bold outline-none md:text-3xl"
         />
       </div>
 
