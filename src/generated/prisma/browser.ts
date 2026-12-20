@@ -58,6 +58,11 @@ export type PageVersion = Prisma.PageVersionModel
  */
 export type Comment = Prisma.CommentModel
 /**
+ * Model Notification
+ * 
+ */
+export type Notification = Prisma.NotificationModel
+/**
  * Model LoginAttempt
  * 
  */

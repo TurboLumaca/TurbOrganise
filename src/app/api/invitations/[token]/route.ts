@@ -4,6 +4,7 @@ import { prisma } from "@/lib/db";
 import { bodyOf, route } from "@/lib/http";
 import { SESSION_COOKIE, createSession, getSessionUserId, hashPassword, sessionCookieOptions } from "@/lib/auth";
 import { findInvite } from "@/lib/members";
+import { notify } from "@/lib/notify";
 
 type Ctx = { params: Promise<{ token: string }> };
 
@@ -62,6 +63,9 @@ export const POST = route(async (req: NextRequest, ctx: Ctx) => {
     create: { workspaceId: inv.workspaceId, userId, role: inv.role },
     update: {},
   });
+  // chi ha invitato viene avvisato dell'ingresso
+  const joined = await prisma.user.findUnique({ where: { id: userId }, select: { id: true, name: true } });
+  if (joined) await notify([inv.invitedBy], { kind: "joined", actor: joined, text: `${joined.name} è entrato nel workspace «${inv.workspace.name}»` }).catch(() => 0);
   const res = NextResponse.json({ ok: true, slug: inv.workspace.slug });
   if (newSession) {
     const { token: st, expiresAt } = await createSession(userId);

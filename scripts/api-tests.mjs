@@ -148,8 +148,10 @@ test("Pagine: CRUD, locking e privacy", async (t) => {
   let privatePage = "";
   let sharedPage = "";
 
-  await t.test("crea pagina → PRIVATE di default", async () => {
-    const r = await call("/api/pages", { method: "POST", jar: A.jar, body: { workspace_id: wsA.id, title: `P privata ${stamp}`, content: [{ id: "b1", type: "paragraph", content: [{ type: "text", text: "segreto", styles: {} }] }] } });
+  await t.test("crea pagina → WORKSPACE di default; PRIVATE se richiesto", async () => {
+    const d = await call("/api/pages", { method: "POST", jar: A.jar, body: { workspace_id: wsA.id, title: `P default ${stamp}` } });
+    assert.equal(d.data.visibility, "WORKSPACE");
+    const r = await call("/api/pages", { method: "POST", jar: A.jar, body: { workspace_id: wsA.id, title: `P privata ${stamp}`, visibility: "PRIVATE", content: [{ id: "b1", type: "paragraph", content: [{ type: "text", text: "segreto", styles: {} }] }] } });
     assert.equal(r.status, 200);
     privatePage = r.data.id;
     assert.equal(r.data.visibility, "PRIVATE");
@@ -281,7 +283,10 @@ test("Commenti con @menzione, versioni, cestino", async (t) => {
     const c = await call(`/api/pages/${page}/comments`, { method: "POST", jar: A.jar, body: { body: `@Reviewer ${stamp} questo è un test di menzione` } });
     assert.equal(c.status, 200);
     const list = await call(`/api/pages/${page}/comments`, { jar: A.jar });
-    assert.ok(list.data.some((c) => c.body.startsWith("🔔")), "notifica menzione presente");
+    assert.ok(!list.data.some((c) => c.body.startsWith("🔔")), "niente più commenti finti per le notifiche");
+    const bId = (await db.query(`SELECT id FROM "User" WHERE email = $1`, [`cmtb-${stamp}@example.com`])).rows[0].id;
+    const n = (await db.query(`SELECT kind, text FROM notifications WHERE "userId" = $1`, [bId])).rows;
+    assert.ok(n.some((x) => x.kind === "comment_mention" && x.text.includes("menzionato")), "notifica di menzione creata");
   });
 
   await t.test("modifica contenuto → snapshot versione; ripristino funziona", async () => {
@@ -373,7 +378,8 @@ test("Commenti con @menzione, versioni, cestino", async (t) => {
 
 test("Team: inviti, ruoli, membri", async (t) => {
   const A = await ownerLogin();
-  const wsA = (await call("/api/workspaces", { jar: A.jar })).data[0];
+  // workspace dedicato: il limite di 3 persone non dipende dagli altri test
+  const wsA = (await call("/api/workspaces", { method: "POST", jar: A.jar, body: { name: `Team ${stamp}` } })).data;
   const email = `nuovo-${stamp}@example.com`;
   let token = "";
   let invId = "";
@@ -423,6 +429,8 @@ test("Team: inviti, ruoli, membri", async (t) => {
     newbieId = u.id;
     const ws = (await call("/api/workspaces", { jar: newbie })).data;
     assert.deepEqual(ws.map((w) => [w.id, w.role]), [[wsA.id, "VIEWER"]]);
+    const nA = await call("/api/notifications", { jar: A.jar });
+    assert.ok(nA.data.items.some((x) => x.kind === "joined" && x.text.includes(`Nuovo ${stamp}`)), "chi invita viene avvisato");
     assert.equal((await call(`/api/invitations/${token}`)).status, 404, "invito usato");
     const again = await call(`/api/workspaces/${wsA.id}/invitations`, { method: "POST", jar: A.jar, body: { email, role: "EDITOR" } });
     assert.equal(again.status, 409, "già membro");
@@ -485,6 +493,8 @@ test("Team: inviti, ruoli, membri", async (t) => {
     assert.equal(wrong.status, 403);
     const ok = await call(`/api/invitations/${tk}`, { method: "POST", jar: other.jar, body: {} });
     assert.equal(ok.status, 200);
+    const full = await call(`/api/workspaces/${wsA.id}/invitations`, { method: "POST", jar: A.jar, body: { email: `quarto-${stamp}@example.com`, role: "VIEWER" } });
+    assert.equal(full.status, 400, "massimo 3 persone per workspace");
     // rimozione del membro (dal proprietario): niente più accesso né condivisioni
     const before = Number((await db.query(`SELECT count(*) FROM page_permissions WHERE "userId" = $1`, [newbieId])).rows[0].count);
     assert.ok(before >= 1);
@@ -496,6 +506,54 @@ test("Team: inviti, ruoli, membri", async (t) => {
     // uscita volontaria
     const leave = await call(`/api/workspaces/${wsA.id}/members?user_id=${other.user.id}`, { method: "DELETE", jar: other.jar });
     assert.equal(leave.status, 200);
+  });
+});
+
+test("Notifiche: menzioni nella pagina, risposte, lettura", async (t) => {
+  const A = await ownerLogin();
+  const ws = (await call("/api/workspaces", { method: "POST", jar: A.jar, body: { name: `Notifiche ${stamp}` } })).data;
+  const B = await guestLogin(`notif-${stamp}@example.com`, `Notifo ${stamp}`);
+  assert.equal((await call("/api/users", { method: "POST", jar: A.jar, body: { workspace_id: ws.id, email: B.user.email, role: "EDITOR" } })).status, 200);
+  const page = (await call("/api/pages", { method: "POST", jar: A.jar, body: { workspace_id: ws.id, title: `Con menzione ${stamp}` } })).data.id;
+  const mention = { type: "paragraph", content: [{ type: "text", text: "ciao ", styles: {} }, { type: "mention", props: { userId: B.user.id, user: B.user.name } }] };
+
+  await t.test("menzione @persona nel testo della pagina → una notifica (non ripetuta ai salvataggi successivi)", async () => {
+    await call(`/api/pages/${page}`, { method: "PATCH", jar: A.jar, body: { content: [mention], force: true } });
+    await call(`/api/pages/${page}`, { method: "PATCH", jar: A.jar, body: { content: [mention, { type: "paragraph", content: "altro" }], force: true } });
+    const r = await call("/api/notifications", { jar: B.jar });
+    assert.equal(r.status, 200);
+    const mine = r.data.items.filter((x) => x.kind === "mention" && x.pageId === page);
+    assert.equal(mine.length, 1);
+    assert.ok(r.data.unread >= 1);
+    assert.equal(mine[0].workspaceSlug, ws.slug);
+  });
+
+  await t.test("menzione di chi non può leggere la pagina → nessuna notifica", async () => {
+    const priv = (await call("/api/pages", { method: "POST", jar: A.jar, body: { workspace_id: ws.id, title: "segreta", visibility: "PRIVATE" } })).data.id;
+    await call(`/api/pages/${priv}`, { method: "PATCH", jar: A.jar, body: { content: [mention], force: true } });
+    const r = await call("/api/notifications", { jar: B.jar });
+    assert.ok(!r.data.items.some((x) => x.pageId === priv));
+  });
+
+  await t.test("risposta in un thread → notifica a chi aveva scritto", async () => {
+    const root = await call(`/api/pages/${page}/comments`, { method: "POST", jar: B.jar, body: { body: "domanda" } });
+    await call(`/api/pages/${page}/comments`, { method: "POST", jar: A.jar, body: { body: "risposta", parentId: root.data.id } });
+    const r = await call("/api/notifications", { jar: B.jar });
+    assert.ok(r.data.items.some((x) => x.kind === "reply"));
+    const ra = await call("/api/notifications", { jar: A.jar });
+    assert.ok(!ra.data.items.some((x) => x.kind === "reply" && x.pageId === page), "nessuna notifica a se stessi");
+  });
+
+  await t.test("segna come letta una / tutte; non si toccano quelle altrui", async () => {
+    const r = await call("/api/notifications", { jar: B.jar });
+    const first = r.data.items[0].id;
+    await call("/api/notifications", { method: "PATCH", jar: A.jar, body: { ids: [first] } });
+    assert.equal((await call("/api/notifications", { jar: B.jar })).data.items[0].read, false, "A non legge le notifiche di B");
+    await call("/api/notifications", { method: "PATCH", jar: B.jar, body: { ids: [first] } });
+    assert.equal((await call("/api/notifications", { jar: B.jar })).data.items.find((x) => x.id === first).read, true);
+    await call("/api/notifications", { method: "PATCH", jar: B.jar, body: {} });
+    assert.equal((await call("/api/notifications", { jar: B.jar })).data.unread, 0);
+    assert.equal((await call("/api/notifications")).status, 401);
   });
 });
 
@@ -592,7 +650,7 @@ test("MCP Server (JSON-RPC)", async (t) => {
     const bad = await fetch(`${BASE}/api/mcp?token=ncl_sbagliato`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
     assert.equal(bad.status, 401);
     const call2 = async (name, args) => (await jsonrpc(bearer, "tools/call", { name, arguments: args })).data.result;
-    const db = JSON.parse((await call2("create_database", { title: `Tasks ${stamp}`, schema: [{ name: "Stato", type: "select", options: ["Da fare", "Fatto"] }, { name: "Punti", type: "number" }] })).content[0].text);
+    const db = JSON.parse((await call2("create_database", { workspace_id: wsA.id, title: `Tasks ${stamp}`, schema: [{ name: "Stato", type: "select", options: ["Da fare", "Fatto"] }, { name: "Punti", type: "number" }] })).content[0].text);
     const row = JSON.parse((await call2("create_page", { parent_id: db.id, title: "Riga uno", properties: { Stato: "Da fare", Punti: 3 } })).content[0].text);
     const wrong = await call2("create_page", { parent_id: db.id, title: "x", properties: { Stato: "Boh" } });
     assert.equal(wrong.isError, true, "opzione select non valida rifiutata");
@@ -600,7 +658,7 @@ test("MCP Server (JSON-RPC)", async (t) => {
     const g = JSON.parse((await call2("get_page", { page_id: db.id })).content[0].text);
     assert.equal(g.rows[0].properties.Stato, "Fatto");
     assert.equal(g.rows[0].properties.Punti, 3, "proprietà unite, non sostituite");
-    const ld = JSON.parse((await call2("list_databases", {})).content[0].text);
+    const ld = JSON.parse((await call2("list_databases", { workspace_id: wsA.id })).content[0].text);
     assert.ok(ld.some((d) => d.id === db.id));
     await call2("append_content", { page_id: pageId, markdown_content: "Coda aggiunta" });
     const gp = JSON.parse((await call2("get_page", { page_id: pageId })).content[0].text);

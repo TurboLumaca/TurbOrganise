@@ -6,7 +6,7 @@ import { api } from "./types";
 type Role = "OWNER" | "ADMIN" | "EDITOR" | "VIEWER";
 interface Member { id: string; name: string; email: string; role: Role }
 interface Invite { id: string; email: string; role: Role; expiresAt: string }
-interface Data { myRole: Role; members: Member[]; invitations: Invite[] }
+interface Data { myRole: Role; members: Member[]; invitations: Invite[]; maxMembers: number }
 
 export const ROLE_LABEL: Record<string, string> = { OWNER: "Proprietario", ADMIN: "Admin", EDITOR: "Editor", VIEWER: "Lettore" };
 const ROLE_HINT: Record<string, string> = {
@@ -61,6 +61,7 @@ export default function MembersSection({ workspaceId, userId, onLeft }: { worksp
   );
 
   const manage = data.myRole === "OWNER" || data.myRole === "ADMIN";
+  const full = data.members.length + data.invitations.length >= data.maxMembers;
   // ruoli che posso assegnare: l'admin non nomina altri admin
   const assignable: Role[] = data.myRole === "OWNER" ? ["ADMIN", "EDITOR", "VIEWER"] : ["EDITOR", "VIEWER"];
   const canTouch = (m: Member) =>
@@ -71,7 +72,8 @@ export default function MembersSection({ workspaceId, userId, onLeft }: { worksp
       <h2 className="jv-label mb-1">Membri del workspace</h2>
       <p className="mb-4 text-xs text-app-text2">
         Il tuo ruolo: <b className="text-app-text">{ROLE_LABEL[data.myRole]}</b>.{" "}
-        {manage ? "Invita persone per email e scegli cosa possono fare." : "Solo proprietario e admin gestiscono i membri."}
+        {manage ? "Invita persone con un link e scegli cosa possono fare." : "Solo proprietario e admin gestiscono i membri."}{" "}
+        <span className="jv-num text-app-text3">{data.members.length + (manage ? data.invitations.length : 0)}/{data.maxMembers} posti usati.</span>
       </p>
 
       <div className="mb-4 space-y-2">
@@ -164,11 +166,13 @@ export default function MembersSection({ workspaceId, userId, onLeft }: { worksp
             <select value={role} onChange={(e) => setRole(e.target.value as Role)} aria-label="Ruolo dell'invitato" className="h-9 px-2 text-sm outline-none">
               {assignable.map((r) => <option key={r} value={r}>{ROLE_LABEL[r]}</option>)}
             </select>
-            <button onClick={invite} disabled={!email.trim()} className="neu-btn jv-btn-primary h-9 px-4 text-sm">
+            <button onClick={invite} disabled={!email.trim() || full} className="neu-btn jv-btn-primary h-9 px-4 text-sm">
               Invita
             </button>
           </div>
-          <p className="text-[11px] text-app-text3">{ROLE_LABEL[role]}: {ROLE_HINT[role]}.</p>
+          <p className="text-[11px] text-app-text3">
+            {full ? `Posti esauriti (massimo ${data.maxMembers} persone): rimuovi qualcuno o revoca un invito.` : `${ROLE_LABEL[role]}: ${ROLE_HINT[role]}.`}
+          </p>
         </div>
       )}
 
@@ -177,7 +181,7 @@ export default function MembersSection({ workspaceId, userId, onLeft }: { worksp
           <p className="text-xs" style={{ color: link.sent ? undefined : "var(--app-amber-ink)" }}>
             {link.sent
               ? `Email d'invito inviata a ${link.email}. Puoi anche mandargli questo link:`
-              : `Invio email non configurato: manda tu questo link a ${link.email} (vale 7 giorni).`}
+              : `Manda questo link a ${link.email}: vale 7 giorni e funziona una sola volta.`}
           </p>
           <div className="flex items-center gap-2">
             <code className="flex-1 break-all rounded px-2 py-1.5 font-mono text-xs" style={{ background: "var(--neu-base)" }}>{link.url}</code>

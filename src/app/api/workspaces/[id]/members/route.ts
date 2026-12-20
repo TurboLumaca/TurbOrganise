@@ -3,7 +3,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { bodyOf, route } from "@/lib/http";
 import { getCurrentUser } from "@/lib/auth";
-import { assertCanAssign, canManage, normRole, requireRole } from "@/lib/members";
+import { assertCanAssign, canManage, maxMembers, normRole, requireRole } from "@/lib/members";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -27,7 +27,7 @@ export const GET = route(async (_req: NextRequest, ctx: Ctx) => {
         orderBy: { createdAt: "desc" },
       })).map((i) => ({ id: i.id, email: i.email, role: i.role, expiresAt: i.expiresAt, createdAt: i.createdAt }))
     : [];
-  return NextResponse.json({ myRole: me, members: list, invitations });
+  return NextResponse.json({ myRole: me, members: list, invitations, maxMembers: maxMembers() });
 });
 
 /** PATCH { userId, role }: cambia ruolo (proprietario/admin, con i limiti di assertCanAssign). */

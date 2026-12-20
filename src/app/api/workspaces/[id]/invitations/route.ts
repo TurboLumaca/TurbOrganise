@@ -3,7 +3,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { bodyOf, route } from "@/lib/http";
 import { getCurrentUser } from "@/lib/auth";
-import { appOrigin, assertCanAssign, canManage, inviteUrl, newInviteToken, requireRole } from "@/lib/members";
+import { appOrigin, assertCanAssign, assertSeat, canManage, inviteUrl, newInviteToken, requireRole } from "@/lib/members";
 import { sendInviteEmail } from "@/lib/mail";
 
 type Ctx = { params: Promise<{ id: string }> };
@@ -25,6 +25,7 @@ export const POST = route(async (req: NextRequest, ctx: Ctx) => {
   const existing = await prisma.user.findUnique({ where: { email }, select: { id: true } });
   if (existing && (await prisma.workspaceMember.findUnique({ where: { workspaceId_userId: { workspaceId: id, userId: existing.id } } })))
     return NextResponse.json({ error: "Questa persona è già membro del workspace" }, { status: 409 });
+  await assertSeat(id, email);
 
   const { token, tokenHash, expiresAt } = newInviteToken();
   const ws = await prisma.workspace.findUnique({ where: { id }, select: { name: true } });

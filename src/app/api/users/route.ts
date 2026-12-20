@@ -3,7 +3,7 @@ import { prisma } from "@/lib/db";
 import { z } from "zod";
 import { bodyOf, route } from "@/lib/http";
 import { getCurrentUser } from "@/lib/auth";
-import { assertCanAssign, canManage, requireRole } from "@/lib/members";
+import { assertCanAssign, assertSeat, canManage, requireRole } from "@/lib/members";
 
 /** GET /api/users?workspace_id=... — membri del workspace (per menzioni, assegnatari, inviti) */
 export async function GET(req: NextRequest) {
@@ -33,7 +33,9 @@ export const POST = route(async (req: NextRequest) => {
   const me = await requireRole(workspace_id, user.id, canManage, "Solo proprietario e admin possono invitare");
   assertCanAssign(me, null, role);
   const target = await prisma.user.findUnique({ where: { email: email.trim().toLowerCase() } });
-  if (!target) return NextResponse.json({ error: "Utente non trovato: mandagli un invito via email" }, { status: 404 });
+  if (!target) return NextResponse.json({ error: "Utente non trovato: mandagli un invito" }, { status: 404 });
+  if (!(await prisma.workspaceMember.findUnique({ where: { workspaceId_userId: { workspaceId: workspace_id, userId: target.id } } })))
+    await assertSeat(workspace_id, target.email);
   await prisma.workspaceMember.upsert({
     where: { workspaceId_userId: { workspaceId: workspace_id, userId: target.id } },
     create: { workspaceId: workspace_id, userId: target.id, role },

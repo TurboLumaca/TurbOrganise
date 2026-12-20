@@ -57,6 +57,7 @@ export const ModelName = {
   PagePermission: 'PagePermission',
   PageVersion: 'PageVersion',
   Comment: 'Comment',
+  Notification: 'Notification',
   LoginAttempt: 'LoginAttempt',
   ApiToken: 'ApiToken',
   Session: 'Session',
@@ -191,6 +192,20 @@ export const CommentScalarFieldEnum = {
 } as const
 
 export type CommentScalarFieldEnum = (typeof CommentScalarFieldEnum)[keyof typeof CommentScalarFieldEnum]
+
+
+export const NotificationScalarFieldEnum = {
+  id: 'id',
+  userId: 'userId',
+  actorName: 'actorName',
+  kind: 'kind',
+  pageId: 'pageId',
+  text: 'text',
+  readAt: 'readAt',
+  createdAt: 'createdAt'
+} as const
+
+export type NotificationScalarFieldEnum = (typeof NotificationScalarFieldEnum)[keyof typeof NotificationScalarFieldEnum]
 
 
 export const LoginAttemptScalarFieldEnum = {

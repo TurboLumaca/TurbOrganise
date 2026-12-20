@@ -181,8 +181,8 @@ export async function createPage(input: NewPage, user: { id: string }) {
       properties: rowProps ? JSON.stringify(rowProps) : null,
       content: JSON.stringify(input.content || []),
       plainText: plainText(JSON.stringify(input.content || [])),
-      // Regola §3.1: default PRIVATA, le righe di DB ereditano WORKSPACE
-      visibility: input.visibility || (parentIsDb ? "WORKSPACE" : "PRIVATE"),
+      // Default: visibile a tutti i membri del workspace (le privatezze si scelgono a mano)
+      visibility: input.visibility || "WORKSPACE",
     },
   });
 }

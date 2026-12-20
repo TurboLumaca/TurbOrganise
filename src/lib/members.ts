@@ -50,6 +50,18 @@ export function assertCanAssign(actor: Role, targetCurrent: Role | null, newRole
   if (newRole === "OWNER" || newRole === "ADMIN") throw new HttpError(403, "Solo il proprietario può nominare admin");
 }
 
+/** Posti per workspace (membri + inviti in attesa). Per ora 3; TEAM_MAX_MEMBERS lo cambia. */
+export const maxMembers = () => Number(process.env.TEAM_MAX_MEMBERS) || 3;
+
+export async function assertSeat(workspaceId: string, email: string) {
+  const [members, pending] = await Promise.all([
+    prisma.workspaceMember.count({ where: { workspaceId } }),
+    prisma.invitation.count({ where: { workspaceId, acceptedAt: null, expiresAt: { gt: new Date() }, NOT: { email } } }),
+  ]);
+  if (members + pending >= maxMembers())
+    throw new HttpError(400, `Il workspace ha già ${maxMembers()} persone (inviti in attesa compresi): rimuovine una o revoca un invito`);
+}
+
 export function newInviteToken() {
   const token = randomBytes(24).toString("base64url");
   return { token, tokenHash: hashToken(token), expiresAt: new Date(Date.now() + INVITE_DAYS * 24 * 3600 * 1000) };

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { getCurrentUser } from "@/lib/auth";
 import { canReadPage, canWritePage } from "@/lib/perm";
+import { notify } from "@/lib/notify";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -40,15 +41,15 @@ export async function POST(req: NextRequest, ctx: Ctx) {
   const quote = !parentId && typeof payload.quote === "string" ? payload.quote.slice(0, 500) || null : null;
   const comment = await prisma.comment.create({ data: { pageId: id, userId: user.id, body, parentId, blockId, quote } });
   if (parentId) await prisma.comment.update({ where: { id: parentId }, data: { resolved: false } });
-  // Notifica in-app per @utente menzionati (§3.4).
-  // Matching robusto: supporta nomi composti ("@Luca Bianchi") e il solo nome di battesimo ("@Luca"),
-  // limitato ai membri del workspace della pagina.
+  // Notifiche: @menzioni (nomi composti o solo il nome di battesimo, tra i membri del workspace)
+  // e risposte nel thread (a chi ha scritto nel thread).
   const page = await prisma.page.findUnique({ where: { id } });
   if (page) {
     const members = await prisma.workspaceMember.findMany({
       where: { workspaceId: page.workspaceId },
       include: { user: { select: { id: true, name: true } } },
     });
+    const mentioned = new Set<string>();
     for (const m of members) {
       const u = m.user;
       if (!u.name || u.id === user.id) continue;
@@ -57,15 +58,14 @@ export async function POST(req: NextRequest, ctx: Ctx) {
       const tokenMatch =
         firstWord.length >= 3 &&
         new RegExp(`@${firstWord.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\w.-])`).test(body);
-      if (fullMatch || tokenMatch) {
-        await prisma.comment.create({
-          data: {
-            pageId: id,
-            userId: u.id,
-            body: `🔔 Menzionato da ${user.name} in "${page.title}": "${body.slice(0, 120)}"`,
-          },
-        });
-      }
+      if (fullMatch || tokenMatch) mentioned.add(u.id);
+    }
+    const snippet = body.length > 120 ? `${body.slice(0, 120)}…` : body;
+    await notify(mentioned, { kind: "comment_mention", actor: user, pageId: id, text: `${user.name} ti ha menzionato in un commento su «${page.title}»: ${snippet}`, origin: req.nextUrl.origin });
+    if (parentId) {
+      const thread = await prisma.comment.findMany({ where: { OR: [{ id: parentId }, { parentId }] }, select: { userId: true } });
+      const others = thread.map((c) => c.userId).filter((u) => !mentioned.has(u));
+      await notify(others, { kind: "reply", actor: user, pageId: id, text: `${user.name} ha risposto a un commento su «${page.title}»: ${snippet}`, origin: req.nextUrl.origin });
     }
   }
   const full = await prisma.comment.findUnique({ where: { id: comment.id }, include: { user: { select: { id: true, name: true } } } });
