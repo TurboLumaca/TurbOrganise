@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Download, FolderInput, Link2, MessageSquare, TriangleAlert, Undo2, X } from "lucide-react";
 import Editor from "./Editor";
-import DatabaseView from "./DatabaseView";
+import dynamic from "next/dynamic";
 import { PagePropertiesBlock } from "./db/RowProperties";
 import { usePages } from "./PagesContext";
 import { api, DbColumn, EditorBlockT, PageNode } from "./types";
@@ -16,6 +16,11 @@ import { VersionsPanel, SharePanel, type VersionT } from "./PageSidePanels";
 import CommentsPanel, { type CommentTarget } from "./CommentsPanel";
 import { exportPage } from "./editor/exporter";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "./ui/dropdown-menu";
+
+// Il codice dei database (tabelle, board, trascinamento) si scarica solo aprendo un database
+const DatabaseView = dynamic(() => import("./DatabaseView"), {
+  loading: () => <div className="mt-6 h-40 animate-pulse rounded-lg bg-app-hover" role="status" aria-label="Caricamento database…" />,
+});
 
 export interface PageData {
   id: string;
@@ -54,10 +59,11 @@ export default function PageView({ pageId, onChanged, onNavigate }: { pageId: st
   const breadcrumb = useMemo(() => {
     const chain: { id: string; title: string; icon: string | null }[] = [];
     const seen = new Set<string>();
+    const byId = new Map(tree.map((x) => [x.id, x]));
     let cur = page?.parentId ?? null;
     while (cur && !seen.has(cur)) {
       seen.add(cur);
-      const n = tree.find((x) => x.id === cur);
+      const n = byId.get(cur);
       if (!n) break;
       chain.unshift({ id: n.id, title: n.title, icon: n.icon });
       cur = n.parentId;
@@ -107,15 +113,17 @@ export default function PageView({ pageId, onChanged, onNavigate }: { pageId: st
     return () => document.removeEventListener("nclone-close-panels", close);
   }, []);
 
+  // solo l'id: i salvataggi aggiornano `page` e non devono ricaricare i pannelli aperti
+  const workspaceId = page?.workspaceId;
   const loadVersions = useCallback(async () => {
     setVersions(await api<VersionT[]>(`/api/pages/${pageId}/versions`));
   }, [pageId]);
   useEffect(() => {
     if (panel === "versions") loadVersions().catch(() => setVersions([]));
-    if (panel === "share" && page) {
-      api<{ id: string; name: string; email: string }[]>(`/api/users?workspace_id=${page.workspaceId}`).then(setMemberList).catch(() => setMemberList([]));
+    if (panel === "share" && workspaceId) {
+      api<{ id: string; name: string; email: string }[]>(`/api/users?workspace_id=${workspaceId}`).then(setMemberList).catch(() => setMemberList([]));
     }
-  }, [panel, loadVersions, page]);
+  }, [panel, loadVersions, workspaceId]);
 
   /** PATCH dei campi che non confliggono col contenuto (titolo, icona, visibilità, posizione…): niente force. */
   const patchPage = async (data: Record<string, unknown>, refreshList = true) => {

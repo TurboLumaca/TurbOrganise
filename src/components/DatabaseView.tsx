@@ -12,7 +12,7 @@ import {
   useSensor,
   useSensors,
 } from "@dnd-kit/core";
-import { Bar, BarChart, CartesianGrid, Cell, Legend, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import dynamic from "next/dynamic";
 import { Copy, Trash2, X } from "lucide-react";
 import { usePages } from "./PagesContext";
 import { toIds, toNamed } from "@/lib/db-schema";
@@ -36,6 +36,12 @@ import {
   type CalcOp, type DbFilter, type DbSort, type DbViewDef, type OpenMode, type ViewType,
 } from "./db/viewModel";
 import { displayValue, rawValue, TYPE_LABEL, type PropContext } from "./db/props";
+
+// recharts (~200 KB gzip) si scarica solo quando si apre la vista Grafico
+const ChartView = dynamic(() => import("./db/ChartView"), {
+  ssr: false,
+  loading: () => <div className="mt-4 h-64 animate-pulse rounded-lg bg-app-hover" role="status" aria-label="Caricamento grafico…" />,
+});
 
 const COLORS = ["#7a0f1a", "#a4525a", "#b4561d", "#62646c", "#b4b8c6", "#8a4a52", "#9a6a30", "#55575e"];
 
@@ -192,7 +198,10 @@ export default function DatabaseView({
 
   /** Ordine manuale delle righe (sortOrder), come il trascinamento di Notion. */
   const reorderRows = async (orderedIds: string[]) => {
-    setRawRows((prev) => orderedIds.map((id) => prev.find((r) => r.id === id)!).filter(Boolean));
+    setRawRows((prev) => {
+      const byId = new Map(prev.map((r) => [r.id, r]));
+      return orderedIds.map((id) => byId.get(id)!).filter(Boolean);
+    });
     await api("/api/pages/reorder", { method: "POST", body: JSON.stringify({ parentId: page.id, orderedIds }) });
   };
   const moveRow = (dragId: string, targetId: string, after: boolean) => {
@@ -455,23 +464,19 @@ export default function DatabaseView({
   const chartColumn = groupColumn || columns.find((c) => c.type === "select" || c.type === "status") || columns.find((c) => c.type === "multiselect");
   const chartData = useMemo(() => {
     if (!chartColumn) return [];
+    // conteggi in un solo passaggio sulle righe
+    const counts = new Map<unknown, number>();
+    for (const r of shownRows) {
+      const v = r.properties?.[chartColumn.name];
+      for (const label of Array.isArray(v) ? new Set(v) : [v]) counts.set(label, (counts.get(label) ?? 0) + 1);
+    }
     return (chartColumn.options || []).map((o, i) => ({
       name: o.label,
-      value: shownRows.filter((r) => {
-        const v = r.properties?.[chartColumn.name];
-        return Array.isArray(v) ? v.includes(o.label) : v === o.label;
-      }).length,
+      value: counts.get(o.label) ?? 0,
       color: o.color || COLORS[i % COLORS.length],
     })).filter((d) => d.value > 0);
   }, [chartColumn, shownRows]);
 
-  const tooltipStyle = {
-    background: "var(--nc-menu-bg)",
-    border: "1px solid var(--db-card-border)",
-    borderRadius: 8,
-    fontSize: 12,
-    color: "var(--app-text)",
-  } as const;
 
   const visibleColumns = columns.filter((c) => !hidden.includes(c.id));
   // proprietà sulle schede (Board, Calendario): visibili e diverse dal raggruppamento
@@ -690,32 +695,7 @@ export default function DatabaseView({
             {chartData.length === 0 ? (
               <p className="mt-4 text-xs text-app-text3">Assegna un valore alla proprietà per vedere la distribuzione.</p>
             ) : (
-              <div className="mt-4 grid gap-6 md:grid-cols-2">
-                <div className="h-64">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <PieChart>
-                      <Pie data={chartData} dataKey="value" nameKey="name" cx="50%" cy="50%" outerRadius={90} label>
-                        {chartData.map((d, i) => <Cell key={i} fill={d.color} />)}
-                      </Pie>
-                      <Tooltip contentStyle={tooltipStyle} />
-                      <Legend wrapperStyle={{ fontSize: 12 }} />
-                    </PieChart>
-                  </ResponsiveContainer>
-                </div>
-                <div className="h-64">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <BarChart data={chartData}>
-                      <CartesianGrid strokeDasharray="3 3" stroke="rgba(180,184,198,0.4)" />
-                      <XAxis dataKey="name" fontSize={11} stroke="#62646c" />
-                      <YAxis allowDecimals={false} fontSize={11} stroke="#62646c" />
-                      <Tooltip contentStyle={tooltipStyle} />
-                      <Bar dataKey="value" name="Righe" radius={[4, 4, 0, 0]}>
-                        {chartData.map((d, i) => <Cell key={i} fill={d.color} />)}
-                      </Bar>
-                    </BarChart>
-                  </ResponsiveContainer>
-                </div>
-              </div>
+              <ChartView data={chartData} />
             )}
           </section>
         )}

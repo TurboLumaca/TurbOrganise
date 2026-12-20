@@ -46,12 +46,17 @@ export default function CommandPalette({
   open,
   onOpenChange,
   onNavigate,
+  onOpenPage,
   onCreatePage,
+  workspaceId,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onNavigate: (query: string) => void;
+  /** apre un risultato nel suo workspace (la ricerca copre tutti i workspace) */
+  onOpenPage: (slug: string, id: string) => void;
   onCreatePage: () => void;
+  workspaceId?: string;
 }) {
   const [q, setQ] = useState("");
   const [results, setResults] = useState<SearchResult[]>([]);
@@ -67,24 +72,23 @@ export default function CommandPalette({
     if (!open) return;
     reload(); // l'albero può essere cambiato altrove (per es. da Claude via MCP)
     let cancelled = false;
-    (async () => {
-      try {
-        const me = await (await fetch("/api/auth")).json();
-        const ws = me?.workspaces?.[0]?.id;
-        if (!ws) return;
-        const u = await fetch(`/api/users?workspace_id=${ws}`).then((r) => (r.ok ? r.json() : []));
-        if (cancelled) return;
-        setUsers(u);
-      } catch {}
-    })();
+    // membri del workspace corrente (non del primo della lista), senza ricaricare /api/auth
+    if (workspaceId) {
+      fetch(`/api/users?workspace_id=${workspaceId}`)
+        .then((r) => (r.ok ? r.json() : []))
+        .then((u) => { if (!cancelled) setUsers(u); })
+        .catch(() => {});
+    }
     return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- reload cambia a ogni render; serve solo all apertura
-  }, [open]);
+  }, [open, workspaceId]);
 
   // Ricerca pagine via API con debounce
   useEffect(() => {
     if (!open) return;
     if (timer.current) clearTimeout(timer.current);
+    // una risposta lenta di una ricerca vecchia non sovrascrive quella nuova
+    const ctrl = new AbortController();
     timer.current = setTimeout(async () => {
       try {
         const params = new URLSearchParams({ q });
@@ -95,13 +99,14 @@ export default function CommandPalette({
           d.setDate(d.getDate() - (Number(range) - 1));
           params.set("from", isoDay(d));
         }
-        const res = await fetch(`/api/search?${params}`);
+        const res = await fetch(`/api/search?${params}`, { signal: ctrl.signal });
         if (res.ok) setResults(await res.json());
       } catch {
-        setResults([]);
+        if (!ctrl.signal.aborted) setResults([]);
       }
     }, 200);
     return () => {
+      ctrl.abort();
       if (timer.current) clearTimeout(timer.current);
     };
   }, [q, open, author, range, parent]);
@@ -152,7 +157,7 @@ export default function CommandPalette({
               keywords={[r.workspace, r.snippet || "", r.isDatabase ? "database" : "pagina", q]}
               onSelect={() => {
                 onOpenChange(false);
-                onNavigate(`?p=${r.id}`);
+                onOpenPage(r.slug, r.id);
               }}
             >
               {r.isDatabase ? (
