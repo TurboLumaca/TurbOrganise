@@ -1,7 +1,6 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AnimatePresence } from "motion/react";
 import {
   CollisionDetection,
   DndContext,
@@ -702,7 +701,6 @@ export default function DatabaseView({
       </div>
 
       {/* Pannello impostazioni vista e database */}
-      <AnimatePresence>
         {settingsOpen && (
           <SettingsPanel
             key="settings"
@@ -728,10 +726,8 @@ export default function DatabaseView({
             onReorderProps={(cols) => void saveSchema(cols)}
           />
         )}
-      </AnimatePresence>
 
       {/* Anteprima della riga (laterale o centrata) */}
-      <AnimatePresence>
         {peekId && openIn !== "page" && (
           <RowPanel
             key={peekId}
@@ -743,7 +739,6 @@ export default function DatabaseView({
             onChanged={loadRows}
           />
         )}
-      </AnimatePresence>
 
       {/* Nuova proprietà */}
       <InputDialog

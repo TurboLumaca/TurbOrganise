@@ -1,8 +1,8 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { motion } from "motion/react";
 import { ROLE_LABEL } from "./MembersSection";
+import MobileMenu from "./MobileMenu";
 import NotificationsMenu from "./NotificationsMenu";
 import {
   ChevronRight,
@@ -80,11 +80,7 @@ function NavRow({
   const inner = (
     <>
       {active && (
-        <motion.span
-          layoutId="sb-active"
-          className="jv-stripe-v absolute left-0 top-1/2 h-5 -translate-y-1/2"
-          transition={{ type: "spring", stiffness: 420, damping: 34 }}
-        />
+        <span className="jv-stripe-v absolute left-0 top-1/2 h-5 -translate-y-1/2" aria-hidden />
       )}
       <span className="flex shrink-0 items-center justify-center [&_svg]:size-4">{icon}</span>
       <span className="truncate">{label}</span>
@@ -198,11 +194,7 @@ function TreeNode({
         {zone === "before" && <span className="nclone-sb-drop-line top-0" aria-hidden />}
         {zone === "after" && <span className="nclone-sb-drop-line bottom-0" aria-hidden />}
         {active && (
-          <motion.span
-            layoutId="sb-active"
-            className="jv-stripe-v absolute left-0 top-1/2 h-5 -translate-y-1/2"
-            transition={{ type: "spring", stiffness: 420, damping: 34 }}
-          />
+          <span className="jv-stripe-v absolute left-0 top-1/2 h-5 -translate-y-1/2" aria-hidden />
         )}
         {kids.length > 0 ? (
           <button
@@ -664,7 +656,7 @@ function go(e: React.MouseEvent, fn: () => void) {
 }
 
 /* ---------- Mobile: la barra diventa una riga di schede scorrevoli ---------- */
-export function SidebarMobile({ slug, currentWorkspace, workspaces, pages, pageId, view, onNavigate, onSwitchWorkspace, onCreatePage }: SidebarProps) {
+export function SidebarMobile({ slug, user, currentWorkspace, workspaces, pages, pageId, view, onNavigate, onSwitchWorkspace, onCreatePage, onChanged }: SidebarProps) {
   const roots = useMemo(() => pages.filter((p) => !p.parentId), [pages]);
   const [favs, setFavs] = useState<string[]>([]);
   useEffect(() => {
@@ -705,6 +697,7 @@ export function SidebarMobile({ slug, currentWorkspace, workspaces, pages, pageI
         links[Math.max(0, Math.min(links.length - 1, next))]?.focus();
       }}
     >
+      <MobileMenu user={user} currentWorkspace={currentWorkspace} pages={pages} pageId={pageId} onNavigate={onNavigate} onChanged={onChanged} />
       {workspaces.length > 1 && (
         <select
           value={slug}

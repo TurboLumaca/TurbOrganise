@@ -2,7 +2,6 @@
 
 import * as React from "react";
 import * as AlertDialogPrimitive from "@radix-ui/react-alert-dialog";
-import { DialogOverlay } from "./dialog";
 
 const AlertDialog = AlertDialogPrimitive.Root;
 const AlertDialogTrigger = AlertDialogPrimitive.Trigger;
@@ -14,7 +13,7 @@ function AlertDialogContent({
 }: React.ComponentProps<typeof AlertDialogPrimitive.Content>) {
   return (
     <AlertDialogPortal>
-      <DialogOverlay />
+      <AlertDialogPrimitive.Overlay className="neu-anim-overlay fixed inset-0 z-50 bg-[#2f3138]/40" />
       <AlertDialogPrimitive.Content
         className={`neu-anim-content neu-panel fixed top-1/2 left-1/2 z-50 grid w-full max-w-md -translate-x-1/2 -translate-y-1/2 gap-4 p-6 ${className || ""}`}
         {...props}

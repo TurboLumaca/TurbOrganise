@@ -76,5 +76,34 @@ for (const [w, h] of [[375, 667], [390, 844], [768, 1024]]) {
   }
 }
 for (const r of report) if (process.env.VERBOSE) console.log(`${r.w} ${r.name}: scrollW=${r.docScroll}/${r.iw} overflow=${JSON.stringify(r.over)} noLabel=${r.noLabel} small=${JSON.stringify(r.small.slice(0, 12))}`);
+// Menu a cassetto: azioni sulla pagina e profilo/Esci
+await page.setViewportSize({ width: 375, height: 667 });
+await page.goto(`${base}/w/${slug}?p=${doc.id}`, { waitUntil: "domcontentloaded" });
+await page.waitForTimeout(1500);
+await page.getByTestId("mobile-menu-button").click();
+await page.getByTestId("mobile-menu").waitFor();
+await page.waitForTimeout(400);
+await page.screenshot({ path: `${out}-menu-375.png` });
+for (const id of ["mm-rename", "mm-duplicate", "mm-move", "mm-delete", "mm-favorite", "mm-logout"]) check(await page.getByTestId(id).isVisible(), `menu: ${id} presente`);
+const mbox = await page.getByTestId("mobile-menu").boundingBox();
+check(mbox.x >= 0 && mbox.x + mbox.width <= 375, "menu: dentro lo schermo");
+await page.getByTestId("mm-rename").click();
+await page.getByRole("textbox").fill("Rinominata da menu");
+await page.getByRole("button", { name: "Salva" }).click();
+await page.waitForFunction(async (id) => (await (await fetch(`/api/pages/${id}`)).json()).title === "Rinominata da menu", doc.id, { timeout: 10000 });
+check(true, "menu: rinomina");
+await page.getByTestId("mobile-menu-button").click();
+await page.getByTestId("mm-duplicate").click();
+await page.waitForFunction(async (wsId) => { const l = await (await fetch(`/api/pages?workspace_id=${wsId}`)).json(); return (l.data || l).some((p) => /\(copia\)$/.test(p.title)); }, ws.id, { timeout: 10000 });
+check(true, "menu: duplica");
+await page.getByTestId("mobile-menu-button").click();
+await page.getByTestId("mm-delete").click();
+await page.getByRole("button", { name: "Sposta nel cestino" }).click();
+await page.waitForFunction(async (id) => (await fetch(`/api/pages/${id}`)).status === 404 || !!(await (await fetch(`/api/pages/${id}`)).json()).deletedAt, doc.id, { timeout: 10000 });
+check(true, "menu: elimina");
+await page.getByTestId("mobile-menu-button").click();
+await page.getByTestId("mm-logout").click();
+await page.waitForURL(/\/login/, { timeout: 10000 });
+check(true, "menu: esci");
 await browser.close();
 if (fails.length) { console.log(fails.length, "controlli falliti"); process.exit(1); }
