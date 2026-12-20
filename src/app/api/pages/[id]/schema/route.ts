@@ -4,7 +4,7 @@ import { prisma } from "@/lib/db";
 import { getCurrentUser } from "@/lib/auth";
 import { canWritePage } from "@/lib/perm";
 import { HttpError, bodyOf, route } from "@/lib/http";
-import { convertValue, duplicateName, norm, renameInFormula, renameInViews, renameOptionValue, withLabels, type Col } from "@/lib/db-schema";
+import { convertValue, duplicateName, norm, renameInFormula, renameInViews, renameOptionInViews, renameOptionValue, withLabels, type Col } from "@/lib/db-schema";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -89,10 +89,8 @@ export const PATCH = route(async (req: NextRequest, ctx: Ctx) => {
         if (Array.isArray(views)) views = renameInViews(views as never[], old.name, next.name);
       }
       if (renames && Array.isArray(views)) {
-        // filtro «per valore» su questa colonna: segue l'opzione rinominata
-        views = (views as { filterCol?: string; filterValue?: string }[]).map((v) =>
-          v.filterCol === next.name && v.filterValue && v.filterValue in renames ? { ...v, filterValue: renames[v.filterValue] } : v
-        );
+        // filtri «per valore» su questa colonna: seguono l'opzione rinominata
+        views = renameOptionInViews(views as never[], next.name, renames);
       }
       const dup = duplicateName(newCols);
       if (dup) throw new HttpError(409, `Esiste già una colonna chiamata «${dup}»`);

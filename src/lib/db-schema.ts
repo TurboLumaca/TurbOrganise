@@ -55,15 +55,37 @@ export function renameInFormula(formula: string, oldName: string, newName: strin
   return formula.replace(new RegExp(`prop\\(\\s*(["'])${esc(oldName)}\\1\\s*\\)`, "g"), () => `prop("${q}")`);
 }
 
-type View = { filterCol?: string; sort?: { name: string; dir: string } | null; groupBy?: string; [k: string]: unknown };
+type View = {
+  filterCol?: string;
+  sort?: { name: string; dir: string } | null;
+  groupBy?: string;
+  dateBy?: string;
+  filters?: { col: string; [k: string]: unknown }[];
+  sorts?: { name: string; dir: string }[];
+  [k: string]: unknown;
+};
 
-/** Aggiorna i riferimenti per nome nelle viste (filtro, ordinamento, raggruppamento) dopo una rinomina. */
+/** Aggiorna i riferimenti per nome nelle viste (filtri, ordinamenti, raggruppamento, data del calendario) dopo una rinomina. */
 export function renameInViews<T extends View>(views: T[], oldName: string, newName: string): T[] {
   return views.map((v) => ({
     ...v,
     ...(v.filterCol === oldName ? { filterCol: newName } : {}),
     ...(v.sort && v.sort.name === oldName ? { sort: { ...v.sort, name: newName } } : {}),
     ...(v.groupBy === oldName ? { groupBy: newName } : {}),
+    ...(v.dateBy === oldName ? { dateBy: newName } : {}),
+    ...(Array.isArray(v.filters) ? { filters: v.filters.map((f) => (f.col === oldName ? { ...f, col: newName } : f)) } : {}),
+    ...(Array.isArray(v.sorts) ? { sorts: v.sorts.map((s) => (s.name === oldName ? { ...s, name: newName } : s)) } : {}),
+  }));
+}
+
+/** Filtri «per valore» su una colonna: seguono le opzioni rinominate. */
+export function renameOptionInViews<T extends View>(views: T[], colName: string, renames: Record<string, string>): T[] {
+  return views.map((v) => ({
+    ...v,
+    ...(v.filterCol === colName && typeof v.filterValue === "string" && v.filterValue in renames ? { filterValue: renames[v.filterValue] } : {}),
+    ...(Array.isArray(v.filters)
+      ? { filters: v.filters.map((f) => (f.col === colName && typeof f.value === "string" && f.value in renames ? { ...f, value: renames[f.value] } : f)) }
+      : {}),
   }));
 }
 

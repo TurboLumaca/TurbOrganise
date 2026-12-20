@@ -2,45 +2,42 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { motion } from "motion/react";
-import { Calendar, Expand, User, X } from "lucide-react";
+import { ChevronDown, ChevronsRight, Maximize2, PanelRight, PictureInPicture2, X } from "lucide-react";
 import Editor from "./Editor";
 import { toIds, toNamed } from "@/lib/db-schema";
-import { usePages } from "./PagesContext";
 import { api, ApiError, DbColumn, propsDiff } from "./types";
 import type { PageData } from "./PageView";
-import { COMPUTED_TYPES, EXTRA_TYPES, ExtraPropEditor, TYPE_LABEL } from "./db/props";
+import RowProperties, { type MemberT } from "./db/RowProperties";
+import type { OpenMode } from "./db/viewModel";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "./ui/dropdown-menu";
 
-interface MemberT { id: string; name: string }
-
-const TYPE_ICON: Record<string, string> = {
-  text: "≡", number: "#", select: "◯", multiselect: "⧉",
-};
-
-function TypeGlyph({ type }: { type: string }) {
-  if (type === "date") return <Calendar className="size-3" aria-hidden />;
-  if (type === "user") return <User className="size-3" aria-hidden />;
-  return <span aria-hidden>{TYPE_ICON[type] || "≡"}</span>;
-}
-
-/** Scheda "peek": apre una riga del database come finestra centrata,
+/** Anteprima ("peek") di una riga, come in Notion: pannello laterale (predefinito) o finestra centrata,
  *  con proprietà modificabili, contenuto dell'editor e salvataggio automatico. */
 export default function RowPanel({
   rowId,
   onClose,
   onExpand,
   onChanged,
+  mode = "side",
+  onMode,
 }: {
   rowId: string;
   onClose: () => void;
   onExpand: (id: string) => void;
   onChanged: () => void;
+  mode?: Exclude<OpenMode, "page">;
+  onMode?: (m: OpenMode) => void;
 }) {
   const [rawRow, setRow] = useState<PageData | null>(null);
   const [columns, setColumns] = useState<DbColumn[]>([]);
   // valori salvati per ID di colonna → esposti per nome all'interfaccia
   const row = useMemo(() => (rawRow ? { ...rawRow, properties: toNamed(rawRow.properties, columns) } : null), [rawRow, columns]);
   const [members, setMembers] = useState<MemberT[]>([]);
-  const { pages } = usePages();
   const [title, setTitle] = useState("");
   const [icon, setIcon] = useState("");
   const [blocks, setBlocks] = useState<PageData["content"]>([]);
@@ -105,199 +102,143 @@ export default function RowPanel({
     timerRef.current = setTimeout(() => patchRow({ content: newBlocks }), 800);
   };
 
-  const setProp = (col: DbColumn, value: unknown) => {
-    if (!row) return;
-    const props = { ...(row.properties || {}), [col.name]: value };
-    patchRow({ properties: props, ...(col.type === "user" && members.find((m) => m.name === value) ? { assigneeId: members.find((m) => m.name === value)!.id } : {}) });
+  /** Salvataggio dalle celle delle proprietà (stesso editor della tabella). */
+  const saveProps = (properties: Record<string, unknown>, extra?: Record<string, unknown>) => {
+    void patchRow({ properties, ...(extra || {}) });
   };
 
-  const propEditor = (col: DbColumn) => {
-    const value = row?.properties?.[col.name];
-    if (row && EXTRA_TYPES.has(col.type)) {
-      return (
-        <ExtraPropEditor
-          col={col}
-          row={row}
-          ctx={{ columns, pages, onOpenPage: (id) => onExpand(id) }}
-          readOnly={!row.canWrite || COMPUTED_TYPES.has(col.type)}
-          onSave={(v) => setProp(col, v)}
-        />
-      );
-    }
-    if (col.type === "checkbox") {
-      return <input type="checkbox" checked={Boolean(value)} disabled={!row?.canWrite} aria-label={col.name} onChange={(e) => setProp(col, e.target.checked)} className="mt-2" />;
-    }
-    if (col.type === "select" || col.type === "status") {
-      return (
-        <select
-          value={(value as string) || ""}
-          onChange={(e) => setProp(col, e.target.value || null)}
-          className="h-8 w-full max-w-56 text-sm outline-none"
-        >
-          <option value="">Vuoto</option>
-          {col.options?.map((o) => <option key={o.label} value={o.label}>{o.label}</option>)}
-        </select>
-      );
-    }
-    if (col.type === "multiselect") {
-      const selected = Array.isArray(value) ? (value as string[]) : [];
-      return (
-        <div className="flex flex-wrap gap-1.5">
-          {col.options?.map((o) => {
-            const on = selected.includes(o.label);
-            return (
-              <button
-                key={o.label}
-                onClick={() => setProp(col, on ? selected.filter((s) => s !== o.label) : [...selected, o.label])}
-                className={`rounded-full px-2.5 py-1 text-xs transition-colors ${on ? "font-semibold text-white" : "text-app-text3 hover:text-app-accent"}`}
-                style={on ? { background: o.color } : { background: "var(--jv-inset)" }}
-              >
-                {o.label}
-              </button>
-            );
-          })}
-        </div>
-      );
-    }
-    if (col.type === "user") {
-      return (
-        <select
-          value={value === undefined || value === null ? "" : String(value)}
-          onChange={(e) => setProp(col, e.target.value || null)}
-          className="h-8 w-full max-w-56 text-sm outline-none"
-        >
-          <option value="">Vuoto</option>
-          {members.map((m) => <option key={m.id} value={m.name}>{m.name}</option>)}
-        </select>
-      );
-    }
-    if (col.type === "date") {
-      return (
+  // anteprima laterale: un clic fuori la chiude, tranne su un'altra riga (che la sostituisce) o su menu e popup
+  const panelRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (mode !== "side") return;
+    const onDown = (e: MouseEvent) => {
+      const t = e.target as Element;
+      if (panelRef.current?.contains(t)) return;
+      if (t.closest?.("[data-row-id], [data-card-id], [data-radix-popper-content-wrapper], [role=menu], [role=dialog], [data-db-popover], .bn-container")) return;
+      onClose();
+    };
+    document.addEventListener("mousedown", onDown);
+    return () => document.removeEventListener("mousedown", onDown);
+  }, [mode, onClose]);
+
+  const header = (
+    <div className="flex shrink-0 items-center gap-0.5 px-2 py-1.5">
+      <button onClick={onClose} className="db-tool" title="Chiudi (Esc)" aria-label="Chiudi">
+        {mode === "side" ? <ChevronsRight className="size-4" aria-hidden /> : <X className="size-4" aria-hidden />}
+      </button>
+      {row && (
+        <button onClick={() => onExpand(row.id)} className="db-tool" title="Apri come pagina intera" aria-label="Espandi">
+          <Maximize2 className="size-3.5" aria-hidden />
+        </button>
+      )}
+      {onMode && (
+        <DropdownMenu>
+          <DropdownMenuTrigger className="db-tool" aria-label="Modo di apertura" title="Apri le pagine in…">
+            {mode === "side" ? <PanelRight className="size-4" aria-hidden /> : <PictureInPicture2 className="size-4" aria-hidden />}
+            <ChevronDown className="size-3" aria-hidden />
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="start">
+            <DropdownMenuItem onSelect={() => onMode("side")} className={mode === "side" ? "text-app-accent" : ""}><PanelRight aria-hidden />Anteprima laterale</DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => onMode("center")} className={mode === "center" ? "text-app-accent" : ""}><PictureInPicture2 aria-hidden />Anteprima centrata</DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => { onMode("page"); if (row) onExpand(row.id); }}><Maximize2 aria-hidden />Pagina intera</DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      )}
+      <span className="jv-num ml-auto pr-1 text-[11px] text-app-text3">
+        {row && (savedAt ? `Salvata alle ${savedAt.toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" })}` : `Modificata ${new Date(row.updatedAt).toLocaleString("it-IT", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}`)}
+      </span>
+    </div>
+  );
+
+  const body = !row ? (
+    <div className="p-10 text-sm text-app-text3">Caricamento…</div>
+  ) : (
+    <div className="min-h-0 flex-1 overflow-y-auto px-8 pb-10 pt-6 md:px-14">
+      {/* Icona + titolo, come una pagina */}
+      <div className="mb-3">
         <input
-          type="date"
-          value={(value as string) || ""}
-          onChange={(e) => setProp(col, e.target.value || null)}
-          className="h-8 text-sm outline-none"
+          value={icon}
+          onChange={(e) => setIcon(e.target.value.slice(0, 4))}
+          onBlur={() => { if (icon !== (row.icon || "")) patchRow({ icon }); }}
+          placeholder="＋ Icona"
+          disabled={!row.canWrite}
+          aria-label="Icona della pagina"
+          className={`neu-bare mb-1 block outline-none ${icon ? "w-14 text-4xl" : "h-6 w-24 text-xs text-app-text3"}`}
         />
-      );
-    }
-    const textVal = value === null || value === undefined ? "" : String(value);
+        <input
+          value={title}
+          onChange={(e) => setTitle(e.target.value)}
+          onBlur={() => { if (title !== row.title) patchRow({ title }); }}
+          onKeyDown={(e) => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); }}
+          disabled={!row.canWrite}
+          placeholder="Senza titolo"
+          aria-label="Titolo della riga"
+          className="neu-bare w-full text-3xl font-bold outline-none"
+        />
+      </div>
+
+      {columns.length > 0 ? (
+        <RowProperties
+          row={{ ...row, parentId: row.parentId || "", properties: row.properties }}
+          columns={columns}
+          members={members}
+          canWrite={row.canWrite}
+          onSave={saveProps}
+          onOpenPage={onExpand}
+        />
+      ) : (
+        <p className="text-xs text-app-text3">Nessuna proprietà: lo schema del database non è disponibile.</p>
+      )}
+
+      {/* Contenuto della riga (è una pagina vera) */}
+      <div className="-mx-12 mt-4">
+        {row.canWrite ? <Editor initialContent={blocks} onChange={saveContent} /> : <Editor initialContent={blocks} readOnly />}
+      </div>
+    </div>
+  );
+
+  if (mode === "side") {
     return (
-      <input
-        type={col.type === "number" ? "number" : "text"}
-        defaultValue={textVal}
-        key={`${col.id}-${textVal}`}
-        onBlur={(e) => {
-          if (e.target.value !== textVal) {
-            const v = col.type === "number" ? (e.target.value === "" ? null : Number(e.target.value)) : e.target.value || null;
-            setProp(col, v);
-          }
-        }}
-        className="h-8 w-full max-w-56 text-sm outline-none jv-num"
-      />
+      <motion.div
+        ref={panelRef}
+        className="db-line fixed bottom-0 right-0 top-0 z-40 flex w-full max-w-[min(820px,100vw)] flex-col border-l bg-app-bg"
+        style={{ boxShadow: "-12px 0 32px -12px rgba(15,15,20,0.25)" }}
+        initial={{ x: 60, opacity: 0 }}
+        animate={{ x: 0, opacity: 1 }}
+        exit={{ x: 60, opacity: 0 }}
+        transition={{ type: "spring", stiffness: 420, damping: 38 }}
+        role="dialog"
+        aria-label="Scheda della riga"
+        data-peek="side"
+      >
+        {header}
+        {body}
+      </motion.div>
     );
-  };
+  }
 
   return (
     <div className="fixed inset-0 z-40 flex items-center justify-center p-4 md:p-8" onClick={onClose}>
       <motion.div
-        className="absolute inset-0 bg-[#2f3138]/40"
+        className="absolute inset-0 bg-black/40"
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
         exit={{ opacity: 0 }}
         transition={{ duration: 0.18 }}
       />
       <motion.div
-        className="neu-panel relative flex max-h-[86vh] w-full max-w-3xl flex-col overflow-hidden"
-        initial={{ opacity: 0, scale: 0.96, y: 10 }}
+        className="db-pop relative flex h-[min(88vh,1000px)] w-full max-w-[960px] flex-col overflow-hidden bg-app-bg"
+        initial={{ opacity: 0, scale: 0.97, y: 8 }}
         animate={{ opacity: 1, scale: 1, y: 0 }}
-        exit={{ opacity: 0, scale: 0.97, y: 6 }}
+        exit={{ opacity: 0, scale: 0.98, y: 4 }}
         transition={{ type: "spring", stiffness: 400, damping: 34 }}
         onClick={(e) => e.stopPropagation()}
         role="dialog"
         aria-label="Scheda della riga"
+        data-peek="center"
       >
-        {/* Intestazione: il rilievo separa dal corpo */}
-        <div
-          className="flex shrink-0 items-center justify-end gap-1.5 bg-app-sidebar px-3 py-2"
-          style={{ boxShadow: "0 4px 12px -6px rgba(180,184,198,0.8)" }}
-        >
-          {row && (
-            <button
-              onClick={() => onExpand(row.id)}
-              className="neu-btn flex h-7 items-center gap-1.5 px-2.5 text-xs text-app-text2"
-              title="Apri come pagina completa"
-            >
-              <Expand className="size-3.5" aria-hidden />
-              Espandi
-            </button>
-          )}
-          <button
-            onClick={onClose}
-            className="neu-btn flex size-7 items-center justify-center text-app-text2"
-            title="Chiudi (Esc)"
-            aria-label="Chiudi"
-          >
-            <X className="size-3.5" aria-hidden />
-          </button>
-        </div>
-
-        {!row ? (
-          <div className="p-10 text-sm text-app-text3">Caricamento…</div>
-        ) : (
-          <div className="overflow-y-auto px-8 md:px-12 py-6">
-            {/* Icona + titolo */}
-            <div className="mb-4 flex items-start gap-2">
-              <input
-                value={icon}
-                onChange={(e) => setIcon(e.target.value.slice(0, 4))}
-                onBlur={() => { if (icon !== (row.icon || "")) patchRow({ icon }); }}
-                placeholder="•"
-                disabled={!row.canWrite}
-                aria-label="Icona della pagina"
-                className="neu-bare w-12 text-3xl text-center outline-none"
-              />
-              <input
-                value={title}
-                onChange={(e) => setTitle(e.target.value)}
-                onBlur={() => { if (title !== row.title) patchRow({ title }); }}
-                disabled={!row.canWrite}
-                placeholder="Senza titolo"
-                aria-label="Titolo della riga"
-                className="neu-bare flex-1 text-2xl font-bold outline-none"
-              />
-            </div>
-
-            {/* Proprietà */}
-            <div className="my-3">
-              {columns.map((col) => (
-                <div key={col.id} className="group flex items-start gap-3 py-1.5">
-                  <div className="flex w-36 shrink-0 items-center justify-end gap-1.5 py-1.5 text-[13px] text-app-text2">
-                    <span className="flex size-3 items-center justify-center text-app-text3" title={TYPE_LABEL[col.type]}><TypeGlyph type={col.type} /></span>
-                    <span className="truncate">{col.name}</span>
-                  </div>
-                  <div className="min-w-0 flex-1">{propEditor(col)}</div>
-                </div>
-              ))}
-              {columns.length === 0 && (
-                <p className="text-xs text-app-text3">Nessuna proprietà: lo schema del database non è disponibile.</p>
-              )}
-            </div>
-
-            {/* Contenuto della riga (è una pagina vera) */}
-            <div className="mt-4">
-              {row.canWrite ? (
-                <Editor initialContent={blocks} onChange={saveContent} />
-              ) : (
-                <Editor initialContent={blocks} readOnly />
-              )}
-            </div>
-
-            <p className="jv-num mt-6 text-[11px] text-app-text3">
-              {savedAt ? `Salvata alle ${savedAt.toLocaleTimeString("it-IT")}` : `Versione v${row.version} · aggiornata ${new Date(row.updatedAt).toLocaleString("it-IT")}`}
-            </p>
-          </div>
-        )}
+        {header}
+        {body}
       </motion.div>
     </div>
   );

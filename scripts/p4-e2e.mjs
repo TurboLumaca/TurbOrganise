@@ -78,7 +78,12 @@ try {
   check("rete: messaggio «Non salvato»", true);
   block = false;
   await page.waitForFunction(() => !document.querySelector('[data-testid="save-error"]'), null, { timeout: 15000 });
-  saved = texts((await api(`/api/pages/${id}`)).content);
+  // l'avviso sparisce quando parte il nuovo tentativo: si aspetta che il salvataggio arrivi davvero
+  for (let i = 0; i < 20; i++) {
+    saved = texts((await api(`/api/pages/${id}`)).content);
+    if (saved.some((t) => t.includes("offline"))) break;
+    await page.waitForTimeout(500);
+  }
   check("rete: dopo il ritorno online il testo viene salvato", saved.some((t) => t.includes("offline")), JSON.stringify(saved));
 } catch (e) {
   console.log("ERRORE", e.message);

@@ -600,3 +600,123 @@ a.neu-btn {
 .nclone-synced-bar button { font-size: 11px; padding: 2px 8px; }
 .nclone-synced-empty { color: var(--app-text3); font-size: 14px; padding: 6px 8px; }
 .nclone-synced .bn-editor { padding-inline: 12px !important; background: transparent !important; }
+
+/* =========================================================
+   Database in stile Notion/AFFiNE: superfici piatte, righe
+   sottili tra celle, etichette colorate, schede con bordo.
+   ========================================================= */
+.neu {
+  --db-line: rgba(98, 100, 108, 0.16);
+  --db-card: #f7f8fb;
+  --db-card-border: rgba(98, 100, 108, 0.16);
+  --db-card-shadow: 0 1px 2px rgba(47, 49, 56, 0.06);
+  --db-hover: rgba(180, 184, 198, 0.22);
+  --db-accent: var(--neu-accent);
+}
+html.neu[data-theme="dark"] {
+  --db-line: rgba(255, 255, 255, 0.09);
+  --db-card: #272a31;
+  --db-card-border: rgba(255, 255, 255, 0.07);
+  --db-card-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
+  --db-hover: rgba(255, 255, 255, 0.055);
+}
+.db-grid { border-collapse: separate; border-spacing: 0; }
+.db-grid > thead > tr > th,
+.db-grid > tbody > tr > td,
+.db-grid > tfoot > tr > td { border-bottom: 1px solid var(--db-line); }
+.db-grid > thead > tr > th.db-c,
+.db-grid > tbody > tr > td.db-c,
+.db-grid > tfoot > tr > td.db-c { border-right: 1px solid var(--db-line); }
+.db-grid > thead > tr > th.db-c-last,
+.db-grid > tbody > tr > td.db-c-last { border-right: 0; }
+.db-grid > thead > tr > th.db-gutter,
+.db-grid > tbody > tr > td.db-gutter,
+.db-grid > tfoot > tr > td.db-gutter { border: 0; }
+.db-grid > tfoot > tr > td { border-bottom: 0; }
+.db-hover:hover { background: var(--db-hover); }
+.db-line { border-color: var(--db-line); }
+.db-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 4px;
+  font-size: 12.5px;
+  line-height: 20px;
+  white-space: nowrap;
+  color: var(--app-text);
+}
+.db-pill > span { overflow: hidden; text-overflow: ellipsis; }
+.db-dot { width: 7px; height: 7px; border-radius: 999px; flex-shrink: 0; }
+.db-card {
+  background: var(--db-card);
+  border: 1px solid var(--db-card-border);
+  border-radius: 10px;
+  box-shadow: var(--db-card-shadow);
+}
+.db-card:hover { background: color-mix(in srgb, var(--db-card) 92%, var(--app-text) 8%); }
+.db-tool {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 28px;
+  min-width: 28px;
+  padding: 0 6px;
+  border-radius: 6px;
+  color: var(--app-text3);
+  font-size: 13px;
+}
+.db-tool:hover { background: var(--db-hover); color: var(--app-text); }
+.db-tool[aria-pressed="true"], .db-tool[data-active="true"] { color: var(--db-accent); }
+.db-new {
+  display: inline-flex;
+  align-items: center;
+  height: 28px;
+  border-radius: 6px;
+  background: var(--db-accent);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 600;
+  overflow: hidden;
+}
+.db-new > button { height: 100%; padding: 0 10px; display: inline-flex; align-items: center; gap: 4px; }
+.db-new > button:hover { background: rgba(255, 255, 255, 0.12); }
+.db-new > button + button { border-left: 1px solid rgba(255, 255, 255, 0.25); padding: 0 6px; }
+.db-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 26px;
+  padding: 0 9px;
+  border-radius: 999px;
+  font-size: 13px;
+  color: var(--db-accent);
+  background: var(--neu-accent-soft);
+  border: 1px solid color-mix(in srgb, var(--db-accent) 30%, transparent);
+  max-width: 280px;
+}
+.db-chip > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.db-pop {
+  background: var(--nc-menu-bg);
+  color: var(--app-text);
+  border-radius: 10px;
+  border: 1px solid var(--db-card-border);
+  box-shadow: 0 10px 30px -6px rgba(15, 15, 20, 0.22), 0 2px 6px rgba(15, 15, 20, 0.08);
+}
+.db-field {
+  height: 28px;
+  border-radius: 6px;
+  padding: 0 8px;
+  font-size: 13px;
+  background: var(--db-hover) !important;
+  box-shadow: none !important;
+  border: 1px solid var(--db-line) !important;
+  outline: none;
+  color: var(--app-text);
+}
+.db-field:focus { border-color: var(--db-accent) !important; }
+.db-cell-input { width: 100%; background: transparent; outline: none; font-size: 14px; padding: 0; }
+.db-cell-input:focus { background: transparent; }

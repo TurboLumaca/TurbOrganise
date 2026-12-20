@@ -12,6 +12,14 @@ const check = (n, cond, d) => (cond ? pass(n) : fail(n, d));
 
 const browser = await chromium.launch({ headless: true, executablePath: process.env.CHROME_PATH || undefined });
 const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+// layout della vista attiva: si sceglie dalle impostazioni della vista (come in Notion)
+const setLayout = async (t) => {
+  if (!(await page.locator('[data-testid="db-settings-panel"]').count())) await page.click('[data-testid="db-settings-btn"]');
+  await page.click(`[data-testid="settings-layout-${t}"]`);
+  await page.click('[aria-label="Chiudi impostazioni"]');
+  await page.locator('[data-testid="db-settings-panel"]').waitFor({ state: "detached" });
+  await page.waitForTimeout(200);
+};
 page.on("pageerror", (err) => console.log("PAGEERROR", err.message));
 
 const api = (path, init) =>
@@ -125,8 +133,8 @@ try {
   const d0 = new Date(); const ymd = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
   const plus = (n) => ymd(new Date(d0.getFullYear(), d0.getMonth(), d0.getDate() + n));
   const row = await api("/api/pages", { method: "POST", body: JSON.stringify({ workspace_id: wsId, parent_id: tl.id, title: "Lancio", properties: { c_in: plus(0), c_fi: plus(3) } }) });
-  await open(tl.id, '[data-testid="db-view-timeline"]');
-  await page.click('[data-testid="db-view-timeline"]');
+  await open(tl.id, '[data-testid="db-views"]');
+  await setLayout("timeline");
   await page.waitForSelector('[data-testid="timeline-bar-Lancio"]');
   const bar = await page.locator('[data-testid="timeline-bar-Lancio"]').boundingBox();
   check("timeline: barra lunga 4 giorni", Math.abs(bar.width - 4 * 36) < 3, bar.width);

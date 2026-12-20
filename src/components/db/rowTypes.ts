@@ -3,6 +3,7 @@ export interface RowT {
   parentId: string;
   title: string;
   icon: string | null;
+  coverUrl?: string | null;
   properties: Record<string, unknown> | null;
   updatedAt: string;
   createdAt?: string;

@@ -10,18 +10,8 @@ import {
   DropdownMenuTrigger,
 } from "../ui/dropdown-menu";
 
-export type ViewType = "table" | "board" | "list" | "gallery" | "calendar" | "timeline" | "chart";
-
-export interface DbViewDef {
-  id: string;
-  name: string;
-  type: ViewType;
-  filterCol?: string;
-  filterValue?: string;
-  sort?: { name: string; dir: "asc" | "desc" } | null;
-  hidden?: string[];
-  groupBy?: string;
-}
+import type { DbViewDef, ViewType } from "./viewModel";
+export type { DbViewDef, ViewType } from "./viewModel";
 
 export const VIEW_TYPES: { key: ViewType; label: string; icon: React.ReactNode }[] = [
   { key: "table", label: "Tabella", icon: <Table2 className="size-3.5" aria-hidden /> },
@@ -50,6 +40,7 @@ export default function ViewTabs({
   onDuplicate,
   onDelete,
   onReorder,
+  right,
 }: {
   views: DbViewDef[];
   activeId: string;
@@ -60,6 +51,8 @@ export default function ViewTabs({
   onDuplicate: (v: DbViewDef) => void;
   onDelete: (v: DbViewDef) => void;
   onReorder: (orderedIds: string[]) => void;
+  /** Strumenti a destra (filtro, ordinamento, ricerca, impostazioni, Nuovo), come la barra di Notion. */
+  right?: React.ReactNode;
 }) {
   const [dragId, setDragId] = useState<string | null>(null);
   const [overId, setOverId] = useState<string | null>(null);
@@ -74,13 +67,16 @@ export default function ViewTabs({
   };
 
   return (
-    <div className="mb-2 flex flex-wrap items-center gap-1 border-b border-app-border pb-1.5" role="tablist" aria-label="Viste del database" data-testid="db-views">
+    <div className="db-line mb-1 flex flex-wrap items-center gap-x-2 gap-y-1 border-b pb-1.5">
+    <div className="flex min-w-0 flex-1 flex-wrap items-center gap-0.5" role="tablist" aria-label="Viste del database" data-testid="db-views">
       {views.map((v, i) => {
         const active = v.id === activeId;
         return (
           <div
             key={v.id}
-            className={`group flex items-center rounded-lg ${overId === v.id && dragId !== v.id ? "ring-1 ring-app-accent" : ""}`}
+            data-view-type={v.type}
+            data-active={active || undefined}
+            className={`group/tab flex items-center rounded-md ${active ? "bg-[var(--db-hover)]" : "hover:bg-[var(--db-hover)]"} ${overId === v.id && dragId !== v.id ? "ring-1 ring-app-accent" : ""}`}
             draggable={canWrite}
             onClick={(e) => {
               // tutta la scheda è cliccabile (il menu «…» escluso)
@@ -108,7 +104,7 @@ export default function ViewTabs({
               aria-selected={active}
               data-testid={`db-tab-${v.name}`}
               onDoubleClick={() => canWrite && onRename(v)}
-              className={`flex h-7 items-center gap-1.5 rounded-lg px-2 text-sm ${active ? "font-semibold text-app-text" : "text-app-text3 hover:text-app-accent"}`}
+              className={`flex h-7 items-center gap-1.5 rounded-md pl-2 ${canWrite ? "pr-0.5" : "pr-2"} text-sm ${active ? "font-medium text-app-text" : "text-app-text3"}`}
             >
               {iconFor(v.type)}
               <span className="max-w-40 truncate">{v.name}</span>
@@ -117,7 +113,7 @@ export default function ViewTabs({
               <DropdownMenu>
                 <DropdownMenuTrigger
                   data-view-menu
-                  className={`flex size-6 items-center justify-center rounded text-app-text3 hover:text-app-accent ${active ? "" : "opacity-0 group-hover:opacity-100"}`}
+                  className={`flex h-7 w-5 items-center justify-center rounded text-app-text3 hover:text-app-text ${active ? "" : "w-0 overflow-hidden opacity-0 group-hover/tab:w-5 group-hover/tab:opacity-100 focus:w-5 focus:opacity-100"}`}
                   aria-label={`Azioni vista ${v.name}`}
                 >
                   <MoreHorizontal className="size-3.5" aria-hidden />
@@ -137,9 +133,8 @@ export default function ViewTabs({
       })}
       {canWrite && (
         <DropdownMenu>
-          <DropdownMenuTrigger className="flex h-7 items-center gap-1 rounded-lg px-2 text-sm text-app-text3 hover:text-app-accent" aria-label="Aggiungi vista">
-            <Plus className="size-3.5" aria-hidden />
-            Vista
+          <DropdownMenuTrigger className="db-tool" aria-label="Aggiungi vista" title="Aggiungi una vista">
+            <Plus className="size-4" aria-hidden />
           </DropdownMenuTrigger>
           <DropdownMenuContent>
             {VIEW_TYPES.map((t) => (
@@ -151,6 +146,8 @@ export default function ViewTabs({
           </DropdownMenuContent>
         </DropdownMenu>
       )}
+    </div>
+    {right && <div className="ml-auto flex items-center gap-0.5">{right}</div>}
     </div>
   );
 }
