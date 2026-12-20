@@ -15,19 +15,22 @@ export async function GET() {
   const memberships = await prisma.workspaceMember.findMany({ where: { userId: user.id } });
   const wsIds = memberships.map((m) => m.workspaceId);
 
-  const assigned = await prisma.page.findMany({
-    where: { workspaceId: { in: wsIds }, isArchived: false, assigneeId: user.id },
-    include: { workspace: { select: { name: true, slug: true } } },
-    orderBy: { updatedAt: "desc" },
-    take: 50,
-  });
-
-  const created = await prisma.page.findMany({
-    where: { workspaceId: { in: wsIds }, isArchived: false, createdBy: user.id },
-    include: { workspace: { select: { name: true, slug: true } } },
-    orderBy: { updatedAt: "desc" },
-    take: 50,
-  });
+  // niente `content`/`plainText`: l'Hub non li mostra (prima si leggevano fino a 100 documenti interi)
+  const workspace = { select: { name: true, slug: true } };
+  const [assigned, created] = await Promise.all([
+    prisma.page.findMany({
+      where: { workspaceId: { in: wsIds }, isArchived: false, assigneeId: user.id },
+      select: { id: true, title: true, icon: true, isDatabase: true, parentId: true, properties: true, updatedAt: true, workspace },
+      orderBy: { updatedAt: "desc" },
+      take: 50,
+    }),
+    prisma.page.findMany({
+      where: { workspaceId: { in: wsIds }, isArchived: false, createdBy: user.id },
+      select: { id: true, title: true, icon: true, visibility: true, updatedAt: true, workspace },
+      orderBy: { updatedAt: "desc" },
+      take: 50,
+    }),
+  ]);
 
   // le proprietà sono salvate per id di colonna: l'Hub le mostra per nome
   const parentIds = [...new Set(assigned.map((p) => p.parentId).filter((x): x is string => !!x))];

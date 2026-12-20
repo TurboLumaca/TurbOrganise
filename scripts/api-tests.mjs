@@ -458,6 +458,12 @@ test("Team: inviti, ruoli, membri", async (t) => {
     const r = (await call("/api/pages", { method: "POST", jar: A.jar, body: { workspace_id: wsA.id, title: `Solo per te ${stamp}`, visibility: "RESTRICTED" } })).data.id;
     assert.equal((await call(`/api/pages/${r}/permissions`, { method: "POST", jar: A.jar, body: { email, accessLevel: "EDITOR" } })).status, 200);
     assert.equal((await call(`/api/pages/${r}`, { method: "PATCH", jar: newbie, body: { title: "ok", force: true } })).status, 200);
+    // chi non è il creatore revoca l'ultimo invitato: la pagina torna privata, mai visibile a tutto il workspace
+    const r2 = (await call("/api/pages", { method: "POST", jar: A.jar, body: { workspace_id: wsA.id, title: `Revoca ${stamp}`, visibility: "RESTRICTED" } })).data.id;
+    assert.equal((await call(`/api/pages/${r2}/permissions`, { method: "POST", jar: A.jar, body: { email, accessLevel: "EDITOR" } })).status, 200);
+    assert.equal((await call(`/api/pages/${r2}/permissions?user_id=${newbieId}`, { method: "DELETE", jar: newbie })).status, 200);
+    const vis = (await db.query(`SELECT visibility FROM pages WHERE id = $1`, [r2])).rows[0].visibility;
+    assert.equal(vis, "PRIVATE", "niente escalation RESTRICTED → WORKSPACE");
   });
 
   await t.test("cambio ruolo a editor → può modificare; il proprietario non si tocca", async () => {

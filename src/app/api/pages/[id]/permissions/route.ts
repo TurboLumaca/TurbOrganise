@@ -39,9 +39,9 @@ export async function DELETE(req: NextRequest, ctx: Ctx) {
   await prisma.pagePermission.deleteMany({ where: { pageId: id, userId } });
   const remaining = await prisma.pagePermission.count({ where: { pageId: id } });
   if (remaining === 0) {
-    const page = await prisma.page.findUnique({ where: { id } });
-    if (page && page.visibility === "RESTRICTED")
-      await prisma.page.update({ where: { id }, data: { visibility: page.createdBy === user.id ? "PRIVATE" : "WORKSPACE" } });
+    // senza più invitati la pagina torna privata del creatore, chiunque abbia revocato:
+    // mai WORKSPACE, che la renderebbe visibile a tutto il workspace
+    await prisma.page.updateMany({ where: { id, visibility: "RESTRICTED" }, data: { visibility: "PRIVATE" } });
   }
   return NextResponse.json({ ok: true });
 }

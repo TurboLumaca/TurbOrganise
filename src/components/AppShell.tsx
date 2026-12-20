@@ -4,7 +4,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { MotionConfig } from "motion/react";
 import { ArrowLeft, ArrowRight, Plus, Search } from "lucide-react";
 import { formatShortcut } from "./editor/platform";
-import { TooltipProvider } from "./ui/tooltip";
 import Sidebar, { SidebarMobile } from "./Sidebar";
 import PageView from "./PageView";
 import HubView from "./HubView";
@@ -38,7 +37,7 @@ export default function AppShell({
   initialPageId: string | null;
   initialView: string | null;
 }) {
-  const [user, setUser] = useState<UserInfo | null>(initialUser);
+  const [user] = useState<UserInfo | null>(initialUser);
   const [workspaces, setWorkspaces] = useState<WorkspaceInfo[]>(initialWorkspaces);
   const [pages, setPages] = useState<PageNode[]>(initialPages);
   const [pageId, setPageId] = useState<string | null>(initialPageId);
@@ -75,14 +74,7 @@ export default function AppShell({
     return () => window.removeEventListener("unhandledrejection", onRejection);
   }, []);
 
-  useEffect(() => {
-    api<{ user: UserInfo; workspaces: WorkspaceInfo[] }>("/api/auth")
-      .then((d) => {
-        if (d.user) setUser(d.user);
-        if (d.workspaces?.length) setWorkspaces(d.workspaces);
-      })
-      .catch((e: Error) => setLoadError(e.message));
-  }, []);
+  // utente e workspace arrivano già dal server (initialUser/initialWorkspaces): nessun GET /api/auth al montaggio
 
   const wsId = currentWs?.id;
   const loadPages = useCallback(async () => {
@@ -210,7 +202,6 @@ export default function AppShell({
 
   return (
     <PagesContext.Provider value={{ pages, reload: loadPages }}>
-    <TooltipProvider>
       <MotionConfig reducedMotion="user">
       <div className="flex h-dvh flex-col overflow-hidden">
         <header className="relative flex h-14 shrink-0 items-center gap-3 px-4 md:px-6">
@@ -334,6 +325,8 @@ export default function AppShell({
         open={searchOpen}
         onOpenChange={setSearchOpen}
         onNavigate={navigate}
+        onOpenPage={openPage}
+        workspaceId={currentWs?.id}
         onCreatePage={() => createPage(null)}
       />
 
@@ -359,7 +352,6 @@ export default function AppShell({
         </div>
       )}
       </MotionConfig>
-    </TooltipProvider>
     </PagesContext.Provider>
   );
 }

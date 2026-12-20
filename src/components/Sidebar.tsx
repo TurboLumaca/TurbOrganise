@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { motion } from "motion/react";
 import { ROLE_LABEL } from "./MembersSection";
 import NotificationsMenu from "./NotificationsMenu";
@@ -311,6 +311,7 @@ export default function Sidebar(props: SidebarProps) {
   const [newWsOpen, setNewWsOpen] = useState(false);
   const [moveTarget, setMoveTarget] = useState<PageNode | null>(null);
   const [width, setWidth] = useState(256);
+  const asideRef = useRef<HTMLElement>(null);
   const [collapsed, setCollapsed] = useState(false);
   const [favs, setFavs] = useState<string[]>([]);
 
@@ -321,7 +322,8 @@ export default function Sidebar(props: SidebarProps) {
     return () => document.removeEventListener("nclone-toggle-sidebar", onToggle);
   }, []);
 
-  const isFavorite = (id: string) => favs.includes(id);
+  const favSet = useMemo(() => new Set(favs), [favs]);
+  const isFavorite = (id: string) => favSet.has(id);
   const toggleFav = (node: PageNode) => {
     setFavs((prev) => {
       const next = prev.includes(node.id) ? prev.filter((id) => id !== node.id) : [...prev, node.id];
@@ -426,7 +428,7 @@ export default function Sidebar(props: SidebarProps) {
     }
     onChanged();
   };
-  const favoritePages = pages.filter((p) => favs.includes(p.id));
+  const favoritePages = useMemo(() => pages.filter((p) => favSet.has(p.id)), [pages, favSet]);
 
   const rename = async (values: Record<string, string>) => {
     const n = renameTarget;
@@ -473,6 +475,7 @@ export default function Sidebar(props: SidebarProps) {
   return (
     <>
       <aside
+        ref={asideRef}
         className={`neu-side relative hidden h-full shrink-0 flex-col overflow-hidden bg-app-sidebar text-app-text md:flex ${collapsed ? "md:hidden" : ""}`}
         style={{ width }}
         aria-label="Barra laterale"
@@ -597,8 +600,14 @@ export default function Sidebar(props: SidebarProps) {
             e.preventDefault();
             const startX = e.clientX;
             const startW = width;
-            const move = (ev: MouseEvent) => setWidth(Math.min(440, Math.max(200, startW + ev.clientX - startX)));
+            // durante il trascinamento si cambia solo lo stile: l'albero non si ridisegna a ogni movimento
+            let next = startW;
+            const move = (ev: MouseEvent) => {
+              next = Math.min(440, Math.max(200, startW + ev.clientX - startX));
+              if (asideRef.current) asideRef.current.style.width = `${next}px`;
+            };
             const up = () => {
+              setWidth(next);
               window.removeEventListener("mousemove", move);
               window.removeEventListener("mouseup", up);
             };

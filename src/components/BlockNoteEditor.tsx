@@ -1,6 +1,5 @@
 "use client";
 
-import "@blocknote/core/fonts/inter.css";
 import "@blocknote/mantine/style.css";
 import { it as italianDictionary } from "@blocknote/core/locales";
 import { BlockNoteView } from "@blocknote/mantine";
@@ -19,7 +18,24 @@ import { ncloneSchema } from "./editor/schema";
 import { registerEditor } from "./editor/registry";
 import { useActiveTheme } from "./theme";
 
+// membri per le menzioni @: una richiesta al minuto per workspace, non una a ogni cambio pagina
+const usersCache = new Map<string, { at: number; list: Promise<{ id: string; name: string }[]> }>();
+function workspaceUsers(workspaceId: string) {
+  const hit = usersCache.get(workspaceId);
+  if (hit && Date.now() - hit.at < 60_000) return hit.list;
+  const list = api<{ id: string; name: string }[]>(`/api/users?workspace_id=${workspaceId}`);
+  list.catch(() => usersCache.delete(workspaceId));
+  usersCache.set(workspaceId, { at: Date.now(), list });
+  return list;
+}
+
+let dictionaryCache: ReturnType<typeof buildDictionary> | null = null;
+/** Il dizionario si costruisce una volta sola per sessione, non a ogni apertura di pagina. */
 function editorDictionary() {
+  return (dictionaryCache ??= buildDictionary());
+}
+
+function buildDictionary() {
   const mod = isMacPlatform() ? "⌘" : "Ctrl";
   const dict = JSON.parse(JSON.stringify(italianDictionary)) as typeof italianDictionary;
   const walk = (value: unknown): unknown => {
@@ -170,13 +186,13 @@ export default function BlockNoteEditor({
   useEffect(() => {
     if (!workspaceId) return;
     let cancelled = false;
-    api<{ id: string; name: string }[]>(`/api/users?workspace_id=${workspaceId}`)
+    workspaceUsers(workspaceId)
       .then((users) => {
         if (!cancelled) bridgeRef.current.users = users;
       })
       .catch(() => {});
     return () => { cancelled = true; };
-  }, [workspaceId, pageId]);
+  }, [workspaceId]);
 
   // Trascinamento di blocchi verso una pagina della barra laterale
   const containerRef = useRef<HTMLDivElement>(null);

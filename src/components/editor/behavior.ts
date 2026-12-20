@@ -4,24 +4,6 @@ import { SuggestionMenu } from "@blocknote/core/extensions";
 import { NodeSelection } from "@tiptap/pm/state";
 import { getEditorBridge } from "./bridge";
 
-type Hist = {
-  past: string[];
-  future: string[];
-  last: string;
-  pending: string | null;
-  applying: boolean;
-  timer: number;
-};
-
-function countBlocks(json: string) {
-  try {
-    const blocks = JSON.parse(json) as unknown[];
-    return Array.isArray(blocks) ? blocks.length : 0;
-  } catch {
-    return 0;
-  }
-}
-
 function cloneBlock(block: { id?: string; children?: unknown[]; [key: string]: unknown }): Record<string, unknown> {
   const copy: Record<string, unknown> = { ...block, id: undefined };
   if (Array.isArray(block.children)) copy.children = block.children.map((child) => cloneBlock(child as { id?: string; children?: unknown[] }));
@@ -37,9 +19,19 @@ function targets(editor: BlockNoteEditor<any, any, any>) {
   return current ? [current] : [];
 }
 
+/**
+ * Selezione di blocchi interi. Non si usa constructor.name: con la minificazione di `next build`
+ * i nomi delle classi cambiano. Il tipo JSON ("node", "multiple-node") è registrato e resta stabile.
+ */
 function blockSelectionActive(editor: BlockNoteEditor<any, any, any>) {
-  const name = editor.prosemirrorState.selection.constructor?.name || "";
-  return name === "MultipleNodeSelection" || name === "NodeSelection";
+  const selection = editor.prosemirrorState.selection;
+  if (selection instanceof NodeSelection) return true;
+  try {
+    const type = (selection.toJSON() as { type?: string }).type;
+    return type === "node" || type === "multiple-node";
+  } catch {
+    return false;
+  }
 }
 
 function selectWholeBlock(editor: BlockNoteEditor<any, any, any>, blockId: string) {
@@ -92,72 +84,6 @@ function copyBlockLink(editor: BlockNoteEditor<any, any, any>) {
 }
 
 export const ncloneBehavior = createExtension(({ editor }) => {
-  const hist: Hist = {
-    past: [],
-    future: [],
-    last: "",
-    pending: null,
-    applying: false,
-    timer: 0,
-  };
-
-  const flush = () => {
-    if (hist.timer) {
-      window.clearTimeout(hist.timer);
-      hist.timer = 0;
-    }
-    if (hist.pending && hist.pending !== hist.last) {
-      hist.past.push(hist.pending);
-      if (hist.past.length > 200) hist.past.shift();
-      hist.future = [];
-    }
-    hist.pending = null;
-  };
-
-  const apply = (json: string) => {
-    hist.applying = true;
-    try {
-      const blocks = JSON.parse(json);
-      editor.replaceBlocks(editor.document, blocks);
-    } finally {
-      hist.applying = false;
-      hist.last = JSON.stringify(editor.document);
-    }
-  };
-
-  const undo = () => {
-    flush();
-    const prev = hist.past.pop();
-    if (!prev) return false;
-    hist.future.push(hist.last);
-    apply(prev);
-    return true;
-  };
-
-  const redo = () => {
-    flush();
-    const next = hist.future.pop();
-    if (!next) return false;
-    hist.past.push(hist.last);
-    apply(next);
-    return true;
-  };
-
-  const record = () => {
-    if (hist.applying) return;
-    const now = JSON.stringify(editor.document);
-    if (now === hist.last) return;
-    const structural = countBlocks(hist.pending || hist.last) !== countBlocks(now);
-    if (!hist.pending) hist.pending = hist.last;
-    hist.last = now;
-    if (structural) {
-      flush();
-      return;
-    }
-    if (hist.timer) window.clearTimeout(hist.timer);
-    hist.timer = window.setTimeout(flush, 400);
-  };
-
   const topBlocks = (dom: HTMLElement) => {
     const group = dom.querySelector(".bn-block-group");
     if (!group) return [] as { id: string; el: Element }[];
@@ -206,26 +132,6 @@ export const ncloneBehavior = createExtension(({ editor }) => {
       },
     },
     mount({ dom }) {
-      hist.last = JSON.stringify(editor.document);
-      const off = editor.onChange(record);
-      const onKey = (event: KeyboardEvent) => {
-        if (event.isComposing) return;
-        const target = event.target as HTMLElement | null;
-        if (target?.closest("input, textarea, select")) return;
-        const mod = event.metaKey || event.ctrlKey;
-        if (!mod) return;
-        const key = event.key.toLowerCase();
-        const isUndo = key === "z" && !event.shiftKey;
-        const isRedo = key === "y" || (key === "z" && event.shiftKey);
-        if (!isUndo && !isRedo) return;
-        if (!dom.contains(target) && !editor.isFocused()) return;
-        event.preventDefault();
-        event.stopPropagation();
-        if (isUndo) undo();
-        else redo();
-      };
-      dom.addEventListener("keydown", onKey, true);
-
       const onShiftClick = (event: MouseEvent) => {
         if (!event.shiftKey || event.button !== 0) return;
         const id = (event.target as HTMLElement).closest?.("[data-id]")?.getAttribute("data-id");
@@ -240,8 +146,16 @@ export const ncloneBehavior = createExtension(({ editor }) => {
       let marquee: HTMLDivElement | null = null;
       let startX = 0;
       let startY = 0;
-      const onMove = (event: MouseEvent) => {
-        if (!marquee) return;
+      // posizioni dei blocchi lette una volta all'inizio del trascinamento (niente layout forzato a ogni movimento)
+      let boxes: { id: string; top: number; bottom: number; left: number; right: number }[] = [];
+      let origin0 = { x: 0, y: 0 };
+      let frame = 0;
+      let lastEvent: MouseEvent | null = null;
+      let lastRange = "";
+      const paint = () => {
+        frame = 0;
+        const event = lastEvent;
+        if (!marquee || !event) return;
         const x = Math.min(startX, event.clientX);
         const y = Math.min(startY, event.clientY);
         const w = Math.abs(event.clientX - startX);
@@ -250,13 +164,27 @@ export const ncloneBehavior = createExtension(({ editor }) => {
         marquee.style.top = `${y}px`;
         marquee.style.width = `${w}px`;
         marquee.style.height = `${h}px`;
-        const hits = topBlocks(dom).filter(({ el }) => {
-          const r = el.getBoundingClientRect();
-          return r.bottom >= y && r.top <= y + h && r.right >= x && r.left <= x + w;
-        });
-        if (hits.length) editor.setSelection(hits[0].id, hits[hits.length - 1].id);
+        // se la pagina è scorsa durante il trascinamento, si correggono le posizioni salvate (una sola lettura per frame)
+        const origin = dom.getBoundingClientRect();
+        const dx = origin0.x - origin.left;
+        const dy = origin0.y - origin.top;
+        const hits = boxes.filter((r) => r.bottom - dy >= y && r.top - dy <= y + h && r.right - dx >= x && r.left - dx <= x + w);
+        if (!hits.length) return;
+        const range = `${hits[0].id}:${hits[hits.length - 1].id}`;
+        if (range === lastRange) return;
+        lastRange = range;
+        editor.setSelection(hits[0].id, hits[hits.length - 1].id);
+      };
+      const onMove = (event: MouseEvent) => {
+        if (!marquee) return;
+        lastEvent = event;
+        if (!frame) frame = requestAnimationFrame(paint);
       };
       const onUp = () => {
+        if (frame) cancelAnimationFrame(frame);
+        frame = 0;
+        lastEvent = null;
+        boxes = [];
         marquee?.remove();
         marquee = null;
         window.removeEventListener("mousemove", onMove);
@@ -273,6 +201,12 @@ export const ncloneBehavior = createExtension(({ editor }) => {
         event.preventDefault();
         startX = event.clientX;
         startY = event.clientY;
+        origin0 = { x: rect.left, y: rect.top };
+        lastRange = "";
+        boxes = topBlocks(dom).map(({ id, el }) => {
+          const r = el.getBoundingClientRect();
+          return { id, top: r.top, bottom: r.bottom, left: r.left, right: r.right };
+        });
         marquee = document.createElement("div");
         marquee.className = "nclone-marquee";
         document.body.appendChild(marquee);
@@ -282,12 +216,11 @@ export const ncloneBehavior = createExtension(({ editor }) => {
       dom.addEventListener("mousedown", onDown);
 
       return () => {
-        off();
-        dom.removeEventListener("keydown", onKey, true);
         dom.removeEventListener("mousedown", onShiftClick, true);
         dom.removeEventListener("mousedown", onDown);
         window.removeEventListener("mousemove", onMove);
         window.removeEventListener("mouseup", onUp);
+        if (frame) cancelAnimationFrame(frame);
         marquee?.remove();
       };
     },

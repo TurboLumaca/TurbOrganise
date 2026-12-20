@@ -52,13 +52,19 @@ export default function RowPanel({
     return () => window.removeEventListener("keydown", handler);
   }, [onClose]);
 
-  const load = useCallback(async () => {
+  /** Solo la riga (dopo un salvataggio): schema del database e membri non cambiano. */
+  const reloadRow = useCallback(async () => {
     const p = await api<PageData>(`/api/pages/${rowId}`);
     setRow(p);
+    versionRef.current = p.version;
+    return p;
+  }, [rowId]);
+
+  const load = useCallback(async () => {
+    const p = await reloadRow();
     setTitle(p.title);
     setIcon(p.icon || "");
     setBlocks(p.content);
-    versionRef.current = p.version;
     if (p.parentId) {
       try {
         const parent = await api<PageData>(`/api/pages/${p.parentId}`);
@@ -66,7 +72,7 @@ export default function RowPanel({
       } catch { /* schema non accessibile */ }
     }
     api<MemberT[]>(`/api/users?workspace_id=${p.workspaceId}`).then(setMembers).catch(() => {});
-  }, [rowId]);
+  }, [reloadRow]);
 
   useEffect(() => { load(); }, [load]);
 
@@ -93,14 +99,31 @@ export default function RowPanel({
     }
     setSavedAt(new Date());
     if ("title" in data || "icon" in data) onChanged();
-    await load();
+    // il contenuto è già nell'editor: si rilegge la riga solo se sono cambiate proprietà o titolo
+    if (body.content === undefined || Object.keys(data).length > 1) await reloadRow();
   };
 
+  // ultimo contenuto non ancora inviato: si salva anche chiudendo il pannello prima dell'attesa
+  const pendingContent = useRef<PageData["content"] | null>(null);
   const saveContent = (newBlocks: PageData["content"]) => {
-    setBlocks(newBlocks);
+    pendingContent.current = newBlocks;
     if (timerRef.current) clearTimeout(timerRef.current);
-    timerRef.current = setTimeout(() => patchRow({ content: newBlocks }), 800);
+    timerRef.current = setTimeout(() => {
+      timerRef.current = null;
+      pendingContent.current = null;
+      void patchRow({ content: newBlocks });
+    }, 800);
   };
+  useEffect(() => () => {
+    if (timerRef.current) clearTimeout(timerRef.current);
+    if (!pendingContent.current) return;
+    void fetch(`/api/pages/${rowId}`, {
+      method: "PATCH",
+      keepalive: true,
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ content: pendingContent.current, expectedVersion: versionRef.current }),
+    }).catch(() => {});
+  }, [rowId]);
 
   /** Salvataggio dalle celle delle proprietà (stesso editor della tabella). */
   const saveProps = (properties: Record<string, unknown>, extra?: Record<string, unknown>) => {

@@ -85,15 +85,27 @@ export function usePageAutosave({ pageId, setPage, setBlocks, setEditorNonce }: 
     }
   }, [pageId, setPage, setBlocks, setEditorNonce]);
 
+  /**
+   * A ogni tasto: nessuna serializzazione e nessun setState del contenuto (PageView non si ridisegna).
+   * Il confronto con l'ultimo salvataggio (JSON) avviene una volta sola, allo scadere dell'attesa.
+   * Lo stato `blocks` serve solo come contenuto iniziale quando l'editor si rimonta (load/merge lo aggiornano).
+   */
   const onEditorChange = (newBlocks: EditorBlockT[]) => {
-    const snap = JSON.stringify(newBlocks);
-    if (snap === lastSnap.current) return;
-    lastSnap.current = snap;
-    setBlocks(newBlocks);
     pendingRef.current = newBlocks;
     setSaveState((s) => (s === "error" ? s : "dirty"));
     if (timerRef.current) clearTimeout(timerRef.current);
-    timerRef.current = setTimeout(() => { timerRef.current = null; void save(newBlocks); }, 800);
+    timerRef.current = setTimeout(() => {
+      timerRef.current = null;
+      const snap = JSON.stringify(newBlocks);
+      if (snap === lastSnap.current) {
+        // tornati al testo già salvato (es. scritto e cancellato): niente richiesta
+        if (pendingRef.current === newBlocks) pendingRef.current = null;
+        setSaveState((s) => (s === "dirty" ? "saved" : s));
+        return;
+      }
+      lastSnap.current = snap;
+      void save(newBlocks);
+    }, 800);
   };
 
   /** Prima di chiudere o cambiare pagina: invia subito le modifiche non ancora salvate. */

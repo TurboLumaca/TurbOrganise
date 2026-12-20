@@ -231,16 +231,28 @@ export interface RowGroup {
 export function groupRows(col: DbColumn, rows: RowT[], members: { id: string; name: string }[]): RowGroup[] {
   const val = (r: RowT) => r.properties?.[col.name];
   if (col.type === "checkbox") {
+    const on: RowT[] = [];
+    const off: RowT[] = [];
+    for (const r of rows) (val(r) ? on : off).push(r);
     return [
-      { key: "true", label: "Spuntato", color: "#62646c", value: true, rows: rows.filter((r) => Boolean(val(r))) },
-      { key: "false", label: "Non spuntato", color: "#b4b8c6", value: false, rows: rows.filter((r) => !val(r)) },
+      { key: "true", label: "Spuntato", color: "#62646c", value: true, rows: on },
+      { key: "false", label: "Non spuntato", color: "#b4b8c6", value: false, rows: off },
     ];
   }
   const options: { label: string; color: string }[] =
     col.type === "user" ? members.map((m) => ({ label: m.name, color: "#62646c" })) : col.options || [];
-  const known = new Set(options.map((o) => o.label));
-  const none: RowGroup = { key: "__none__", label: `Senza ${col.name}`, color: "#b4b8c6", value: null, rows: rows.filter((r) => !val(r) || !known.has(String(val(r)))) };
-  return [none, ...options.map((o) => ({ key: o.label, label: o.label, color: o.color, value: o.label, rows: rows.filter((r) => val(r) === o.label) }))];
+  // un solo passaggio sulle righe: O(righe + opzioni) invece di O(righe × opzioni)
+  const buckets = new Map<string, RowT[]>(options.map((o) => [o.label, []]));
+  const noneRows: RowT[] = [];
+  for (const r of rows) {
+    const v = val(r);
+    const bucket = v ? buckets.get(String(v)) : undefined;
+    if (bucket) {
+      if (v === String(v)) bucket.push(r);
+    } else noneRows.push(r);
+  }
+  const none: RowGroup = { key: "__none__", label: `Senza ${col.name}`, color: "#b4b8c6", value: null, rows: noneRows };
+  return [none, ...options.map((o) => ({ key: o.label, label: o.label, color: o.color, value: o.label, rows: buckets.get(o.label) ?? [] }))];
 }
 
 /** Colore di sfondo tenue per un'etichetta (pill) a partire dal colore dell'opzione. */
