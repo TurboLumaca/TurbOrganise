@@ -225,7 +225,7 @@ export default function AppShell({
             <button
               type="button"
               onClick={() => window.history.back()}
-              className="neu-icon flex size-7 items-center justify-center text-app-text3 hover:text-app-accent"
+              className="neu-icon flex size-9 items-center justify-center text-app-text3 hover:text-app-accent md:size-7"
               aria-label="Indietro"
               suppressHydrationWarning
               title={`Indietro (${formatShortcut("Mod-[") ?? "Ctrl+["})`}
@@ -235,7 +235,7 @@ export default function AppShell({
             <button
               type="button"
               onClick={() => window.history.forward()}
-              className="neu-icon flex size-7 items-center justify-center text-app-text3 hover:text-app-accent"
+              className="neu-icon flex size-9 items-center justify-center text-app-text3 hover:text-app-accent md:size-7"
               aria-label="Avanti"
               suppressHydrationWarning
               title={`Avanti (${formatShortcut("Mod-]") ?? "Ctrl+]"})`}
@@ -252,13 +252,14 @@ export default function AppShell({
           >
             <Search className="size-4 shrink-0" aria-hidden />
             <span className="truncate">Cerca titoli e testo</span>
-            <kbd className="neu-badge jv-num ml-auto" suppressHydrationWarning>{shortcut}</kbd>
+            <kbd className="neu-badge jv-num ml-auto max-sm:hidden!" suppressHydrationWarning>{shortcut}</kbd>
           </button>
 
           <button
             type="button"
             onClick={() => createPage(null)}
-            className="neu-btn jv-btn-primary ml-auto flex h-9 shrink-0 items-center gap-1.5 px-3.5 text-sm"
+            className="neu-btn jv-btn-primary ml-auto flex h-9 min-w-9 shrink-0 items-center justify-center gap-1.5 px-3.5 text-sm"
+            aria-label="Nuova pagina"
           >
             <Plus className="size-4" aria-hidden />
             <span className="hidden sm:inline">Nuova pagina</span>

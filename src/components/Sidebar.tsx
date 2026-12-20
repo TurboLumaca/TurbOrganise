@@ -655,11 +655,32 @@ function go(e: React.MouseEvent, fn: () => void) {
 }
 
 /* ---------- Mobile: la barra diventa una riga di schede scorrevoli ---------- */
-export function SidebarMobile({ slug, currentWorkspace, pages, pageId, view, onNavigate, onCreatePage }: SidebarProps) {
+export function SidebarMobile({ slug, currentWorkspace, workspaces, pages, pageId, view, onNavigate, onSwitchWorkspace, onCreatePage }: SidebarProps) {
   const roots = useMemo(() => pages.filter((p) => !p.parentId), [pages]);
+  const [favs, setFavs] = useState<string[]>([]);
+  useEffect(() => {
+    try { setFavs(JSON.parse(localStorage.getItem("nclone-favs") || "[]")); } catch { setFavs([]); }
+  }, [pageId]);
+  const favoritePages = useMemo(() => pages.filter((p) => favs.includes(p.id)), [pages, favs]);
+  // percorso fino alla pagina aperta e sue sottopagine
+  const trail = useMemo(() => {
+    const out: PageNode[] = [];
+    let cur = pages.find((p) => p.id === pageId);
+    while (cur) { out.unshift(cur); const pid: string | null = cur.parentId; cur = pid ? pages.find((p) => p.id === pid) : undefined; }
+    return out;
+  }, [pages, pageId]);
+  const children = useMemo(() => (pageId ? pages.filter((p) => p.parentId === pageId) : []), [pages, pageId]);
+  const pageChip = (n: PageNode) => (
+    <a key={n.id} href={`/w/${slug}?p=${n.id}`} onClick={(e) => go(e, () => onNavigate(`?p=${n.id}`))} className={chip(pageId === n.id)}>
+      <span className="text-[13px] leading-none">
+        {n.icon || (n.isDatabase ? <Table2 className="inline size-3.5" aria-hidden /> : <FileText className="inline size-3.5" aria-hidden />)}
+      </span>
+      <span className="max-w-40 truncate">{n.title || "Senza titolo"}</span>
+    </a>
+  );
 
   const chip = (active: boolean) =>
-    `neu-btn flex shrink-0 items-center gap-1.5 whitespace-nowrap px-3 py-1.5 text-xs ${active ? "neu-active" : "text-app-text2"}`;
+    `neu-btn flex min-h-9 shrink-0 items-center gap-1.5 whitespace-nowrap px-3 py-1.5 text-xs ${active ? "neu-active" : "text-app-text2"}`;
 
   return (
     <nav
@@ -675,6 +696,17 @@ export function SidebarMobile({ slug, currentWorkspace, pages, pageId, view, onN
         links[Math.max(0, Math.min(links.length - 1, next))]?.focus();
       }}
     >
+      {workspaces.length > 1 && (
+        <select
+          value={slug}
+          onChange={(e) => onSwitchWorkspace(e.target.value)}
+          aria-label="Cambia workspace"
+          data-testid="mobile-ws-select"
+          className="neu-btn min-h-9 shrink-0 px-3 text-xs text-app-text2 outline-none"
+        >
+          {workspaces.map((w) => <option key={w.slug} value={w.slug}>{w.name}</option>)}
+        </select>
+      )}
       <a href={`/w/${slug}`} onClick={(e) => go(e, () => onNavigate(""))} className={chip(!view && !pageId)}>
         <Home className="size-3.5" aria-hidden /> Home
       </a>
@@ -693,15 +725,13 @@ export function SidebarMobile({ slug, currentWorkspace, pages, pageId, view, onN
       <a href={`/w/${slug}?view=settings`} onClick={(e) => go(e, () => onNavigate("?view=settings"))} className={chip(view === "settings")}>
         <Settings className="size-3.5" aria-hidden /> Impostazioni
       </a>
+      {favoritePages.length > 0 && <span className="mx-1 w-px shrink-0 bg-app-border" aria-hidden />}
+      {favoritePages.map((n) => <span key={`fav-${n.id}`} className="contents" data-testid="mobile-fav">{pageChip(n)}</span>)}
+      {trail.length > 0 && <span className="mx-1 w-px shrink-0 bg-app-border" aria-hidden />}
+      {trail.map((n) => <span key={`tr-${n.id}`} className="contents">{pageChip(n)}</span>)}
+      {children.map((n) => <span key={`ch-${n.id}`} className="contents" data-testid="mobile-child">{pageChip(n)}</span>)}
       {currentWorkspace && <span className="mx-1 w-px shrink-0 bg-app-border" aria-hidden />}
-      {roots.map((n) => (
-        <a key={n.id} href={`/w/${slug}?p=${n.id}`} onClick={(e) => go(e, () => onNavigate(`?p=${n.id}`))} className={chip(pageId === n.id)}>
-          <span className="text-[13px] leading-none">
-            {n.icon || (n.isDatabase ? <Table2 className="inline size-3.5" aria-hidden /> : <FileText className="inline size-3.5" aria-hidden />)}
-          </span>
-          <span className="max-w-40 truncate">{n.title}</span>
-        </a>
-      ))}
+      {roots.map((n) => pageChip(n))}
       {roots.length === 0 && (
         <span className="neu-badge shrink-0">Nessuna pagina</span>
       )}

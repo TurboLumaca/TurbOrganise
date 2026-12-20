@@ -720,3 +720,10 @@ html.neu[data-theme="dark"] {
 .db-field:focus { border-color: var(--db-accent) !important; }
 .db-cell-input { width: 100%; background: transparent; outline: none; font-size: 14px; padding: 0; }
 .db-cell-input:focus { background: transparent; }
+
+/* Mobile: bersagli tocco più alti (≥36px) per pulsanti, strumenti e schede */
+@media (max-width: 767px) {
+  .neu-btn, .neu-icon, .db-tool, .db-new { min-height: 36px; }
+  .db-tool { min-width: 36px; }
+  [role="tab"] { min-height: 36px; }
+}

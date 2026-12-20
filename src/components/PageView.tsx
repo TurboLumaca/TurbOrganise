@@ -195,7 +195,7 @@ export default function PageView({ pageId, onChanged, onNavigate }: { pageId: st
     <button
       onClick={() => setPanel(panel === t ? null : t)}
       aria-pressed={panel === t}
-      className={`flex h-7 items-center gap-1.5 rounded-full px-2.5 text-xs transition-colors ${
+      className={`flex h-9 items-center gap-1.5 rounded-full px-2.5 text-xs transition-colors md:h-7 ${
         panel === t ? "neu-active" : "text-app-text2 hover:text-app-accent"
       }`}
     >
@@ -243,7 +243,7 @@ export default function PageView({ pageId, onChanged, onNavigate }: { pageId: st
             disabled={!page.canWrite}
             aria-label="Livello di visibilità della pagina"
             title="Chi può vedere questa pagina"
-            className="h-7 rounded-full text-xs text-app-text2 outline-none"
+            className="h-9 rounded-full text-xs text-app-text2 outline-none md:h-7"
           >
             <option value="PRIVATE">{VIS_LABEL.PRIVATE}</option>
             <option value="RESTRICTED">{VIS_LABEL.RESTRICTED}</option>
@@ -275,14 +275,14 @@ export default function PageView({ pageId, onChanged, onNavigate }: { pageId: st
               </button>
             </span>
           )}
-          <div className="ml-auto flex gap-1.5">
+          <div className="ml-auto flex flex-wrap justify-end gap-1.5">
             {panelBtn("comments", "Commenti", <MessageSquare className="size-3.5" aria-hidden />)}
             {panelBtn("versions", "Versioni", <Undo2 className="size-3.5" aria-hidden />)}
             {panelBtn("share", "Condivisione", <Link2 className="size-3.5" aria-hidden />)}
             {!page.isDatabase && (
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
-                  <button type="button" data-testid="export-menu" className="flex h-7 items-center gap-1.5 rounded-full px-2.5 text-xs text-app-text2 hover:text-app-accent">
+                  <button type="button" data-testid="export-menu" className="flex h-9 items-center gap-1.5 rounded-full px-2.5 text-xs text-app-text2 hover:text-app-accent md:h-7">
                     <Download className="size-3.5" aria-hidden />
                     Esporta
                   </button>
@@ -294,7 +294,7 @@ export default function PageView({ pageId, onChanged, onNavigate }: { pageId: st
               </DropdownMenu>
             )}
             {page.canWrite && (
-              <button type="button" onClick={openMove} className="flex h-7 items-center gap-1.5 rounded-full px-2.5 text-xs text-app-text2 hover:text-app-accent">
+              <button type="button" onClick={openMove} className="flex h-9 items-center gap-1.5 rounded-full px-2.5 text-xs text-app-text2 hover:text-app-accent md:h-7">
                 <FolderInput className="size-3.5" aria-hidden />
                 Sposta
               </button>
@@ -318,7 +318,7 @@ export default function PageView({ pageId, onChanged, onNavigate }: { pageId: st
             onBlur={() => patchPage({ icon })}
             placeholder="•"
             aria-label="Icona della pagina"
-            className="neu-bare w-14 text-4xl text-center outline-none"
+            className="neu-bare w-14 shrink-0 text-4xl text-center outline-none"
           />
           <input
             ref={titleRef}
@@ -344,7 +344,7 @@ export default function PageView({ pageId, onChanged, onNavigate }: { pageId: st
             placeholder="Senza titolo"
             disabled={!page.canWrite}
             aria-label="Titolo della pagina"
-            className="neu-bare flex-1 text-4xl font-bold outline-none"
+            className="neu-bare w-full min-w-0 flex-1 text-3xl font-bold outline-none md:text-4xl"
           />
         </div>
 

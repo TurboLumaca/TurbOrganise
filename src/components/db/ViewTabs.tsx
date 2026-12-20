@@ -68,7 +68,7 @@ export default function ViewTabs({
 
   return (
     <div className="db-line mb-1 flex flex-wrap items-center gap-x-2 gap-y-1 border-b pb-1.5">
-    <div className="flex min-w-0 flex-1 flex-wrap items-center gap-0.5" role="tablist" aria-label="Viste del database" data-testid="db-views">
+    <div className="flex min-w-0 flex-1 flex-wrap items-center gap-0.5 max-sm:basis-full" role="tablist" aria-label="Viste del database" data-testid="db-views">
       {views.map((v, i) => {
         const active = v.id === activeId;
         return (
@@ -104,7 +104,7 @@ export default function ViewTabs({
               aria-selected={active}
               data-testid={`db-tab-${v.name}`}
               onDoubleClick={() => canWrite && onRename(v)}
-              className={`flex h-7 items-center gap-1.5 rounded-md pl-2 ${canWrite ? "pr-0.5" : "pr-2"} text-sm ${active ? "font-medium text-app-text" : "text-app-text3"}`}
+              className={`flex h-7 items-center gap-1.5 rounded-md max-md:h-9 pl-2 ${canWrite ? "pr-0.5" : "pr-2"} text-sm ${active ? "font-medium text-app-text" : "text-app-text3"}`}
             >
               {iconFor(v.type)}
               <span className="max-w-40 truncate">{v.name}</span>
@@ -113,7 +113,7 @@ export default function ViewTabs({
               <DropdownMenu>
                 <DropdownMenuTrigger
                   data-view-menu
-                  className={`flex h-7 w-5 items-center justify-center rounded text-app-text3 hover:text-app-text ${active ? "" : "w-0 overflow-hidden opacity-0 group-hover/tab:w-5 group-hover/tab:opacity-100 focus:w-5 focus:opacity-100"}`}
+                  className={`flex h-7 w-5 items-center justify-center rounded text-app-text3 hover:text-app-text max-md:h-9 max-md:w-8 ${active ? "" : "w-0 overflow-hidden opacity-0 group-hover/tab:w-5 group-hover/tab:opacity-100 focus:w-5 focus:opacity-100 max-md:w-8 max-md:opacity-100"}`}
                   aria-label={`Azioni vista ${v.name}`}
                 >
                   <MoreHorizontal className="size-3.5" aria-hidden />
