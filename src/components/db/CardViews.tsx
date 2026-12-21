@@ -17,6 +17,9 @@ interface Common {
   onAdd?: (preset?: Record<string, unknown>) => void;
 }
 
+/** Proprietà mostrate di default nella vista Lista (oltre al titolo). */
+export const LIST_DEFAULT_COLS = 5;
+
 const EMPTY_ALWAYS = ["formula", "created_time", "created_by", "last_edited", "id"];
 
 function isEmptyValue(c: DbColumn, v: unknown) {
@@ -24,15 +27,18 @@ function isEmptyValue(c: DbColumn, v: unknown) {
   return v === null || v === undefined || v === "" || v === false || (Array.isArray(v) && v.length === 0);
 }
 
+/** Larghezza ideale per tipo; sotto il 60% la colonna non scende (compare lo scroll orizzontale). */
 function colWidth(c: DbColumn) {
   switch (c.type) {
-    case "number": case "checkbox": case "id": return 96;
+    case "number": case "checkbox": case "id": return 90;
     case "date": case "created_time": case "last_edited": return 150;
     case "status": case "select": return 170;
-    case "text":  case "url": case "email": case "phone": return 220;
-    default: return 180;
+    case "text":  case "url": case "email": case "phone": return 190;
+    default: return 160;
   }
 }
+const colMin = (c: DbColumn) => (c.type === "date" ? 130 : Math.round(colWidth(c) * 0.6));
+const TITLE_MIN = 200;
 
 /** Testo semplice del valore, usato come tooltip quando la cella viene troncata. */
 function tipOf(v: unknown): string | undefined {
@@ -46,8 +52,8 @@ export function ListView({
   groups, groupColumn, collapsed, onToggleGroup, ...p
 }: Common & { groups: RowGroup[] | null; groupColumn: DbColumn | null; collapsed: string[]; onToggleGroup: (k: string) => void }) {
   const cols = p.columns;
-  const template = `minmax(240px, 1fr) ${cols.map((c) => `${colWidth(c)}px`).join(" ")}`;
-  const minWidth = 240 + cols.reduce((n, c) => n + colWidth(c), 0) + (cols.length + 1) * 12 + 12;
+  const template = `minmax(${TITLE_MIN}px, 2.5fr) ${cols.map((c) => `minmax(${colMin(c)}px, ${colWidth(c)}fr)`).join(" ")}`;
+  const minWidth = TITLE_MIN + cols.reduce((n, c) => n + colMin(c), 0) + (cols.length + 1) * 12 + 12;
   const header = (
     <div className="db-list-head db-line" style={{ gridTemplateColumns: template }} data-testid="db-list-head">
       <span className="db-list-cell">Nome</span>
