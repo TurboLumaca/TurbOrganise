@@ -1,6 +1,6 @@
 /**
  * Test browser: vista Lista con molte proprietà (100+ righe, 12 colonne).
- * Di default mostra solo titolo + prime 5 proprietà in colonne allineate; le altre si attivano dalle impostazioni.
+ * Mostra tutte le proprietà attive in colonne allineate, con scroll orizzontale, titolo e intestazione sticky.
  * Richiede un database di prova vuoto.
  * Uso: BASE_URL=http://localhost:8080 OUT=/tmp/shots node scripts/p8-e2e.mjs
  */
@@ -60,7 +60,7 @@ try {
 
   const cols = () => page.evaluate(() => [...document.querySelectorAll('[data-testid="db-list-head"] [data-col]')].map((e) => e.dataset.col));
   let c = await cols();
-  check("di default 5 proprietà + titolo", c.length === 5 && c.join() === "Data,Materia,tempo,tipologia fonte,raggiunto", c.join());
+  check("di default tutte le 9 proprietà", c.length === 9, c.join());
   const rows = await page.locator('[data-testid="db-list-row"]').count();
   check("100+ righe", rows >= 100, String(rows));
   const heights = await page.evaluate(() => [...new Set([...document.querySelectorAll('[data-testid="db-list-row"]')].map((e) => Math.round(e.getBoundingClientRect().height)))]);
@@ -69,8 +69,32 @@ try {
   const byCol = {};
   xs.forEach(([k, x]) => (byCol[k] ||= new Set()).add(x));
   check("colonne allineate", Object.values(byCol).every((s) => s.size === 1));
-  const noOverflow = await page.evaluate(() => { const l = document.querySelector('[data-testid="db-list"]'); return l.scrollWidth <= l.clientWidth + 1; });
-  check("nessuno scroll orizzontale a 1440px", noOverflow);
+  const sc = await page.evaluate(() => { const l = document.querySelector('[data-testid="db-list"]'); return { w: l.scrollWidth, c: l.clientWidth }; });
+  check("scroll orizzontale presente a 1440px", sc.w > sc.c + 20, JSON.stringify(sc));
+  const stick = async () => page.evaluate(() => {
+    const l = document.querySelector('[data-testid="db-list"]');
+    const t = document.querySelector('[data-testid="db-list-row"] .db-list-title').getBoundingClientRect();
+    const h = document.querySelector('[data-testid="db-list-head"]').getBoundingClientRect();
+    return { tl: Math.round(t.left - l.getBoundingClientRect().left), ht: Math.round(h.top - l.getBoundingClientRect().top), sl: l.scrollLeft };
+  });
+  await page.evaluate(() => { document.querySelector('[data-testid="db-list"]').scrollLeft = 99999; });
+  await page.waitForTimeout(200);
+  let st = await stick();
+  check("titolo sticky a sinistra dopo scroll orizzontale", st.sl > 0 && Math.abs(st.tl) <= 1, JSON.stringify(st));
+  const lastVisible = await page.evaluate(() => { const l = document.querySelector('[data-testid="db-list"]').getBoundingClientRect(); const e = [...document.querySelectorAll('[data-testid="db-list-head"] [data-col]')].pop().getBoundingClientRect(); return e.right <= l.right + 1 && e.left >= l.left; });
+  check("ultima colonna raggiungibile", lastVisible);
+  if (out) {
+    await page.screenshot({ path: `${out}/lista-scroll-chiaro.png` });
+    await page.evaluate(() => { document.documentElement.dataset.theme = "dark"; });
+    await page.waitForTimeout(300);
+    await page.screenshot({ path: `${out}/lista-scroll-scuro.png` });
+    await page.evaluate(() => { document.documentElement.dataset.theme = "light"; });
+  }
+  await page.evaluate(() => { const l = document.querySelector('[data-testid="db-list"]'); l.scrollTop = 400; });
+  await page.waitForTimeout(200);
+  st = await stick();
+  check("intestazione sticky dopo scroll verticale", Math.abs(st.ht) <= 1, JSON.stringify(st));
+  await page.evaluate(() => { const l = document.querySelector('[data-testid="db-list"]'); l.scrollTop = 0; l.scrollLeft = 0; });
   const tip = await page.locator('[data-row-id] [data-col="Materia"]').first().getAttribute("title");
   check("tooltip sul valore", !!tip, String(tip));
   if (out) await page.screenshot({ path: `${out}/lista-chiaro.png` });
@@ -80,18 +104,17 @@ try {
     await page.screenshot({ path: `${out}/lista-scuro.png` });
   }
 
-  // le altre proprietà si attivano dalle impostazioni
+  // nascondere una proprietà dalle impostazioni la toglie dalla lista, e la scelta resta dopo il ricarico
   await page.click('[data-testid="db-settings-btn"]');
-  await page.click('[aria-label="Mostra fatto"]');
-  await page.click('[aria-label="Mostra Cambiare"]');
+  await page.click('[aria-label="Nascondi motivo"]');
   await page.click('[aria-label="Chiudi impostazioni"]');
   c = await cols();
-  check("proprietà riattivate", c.includes("fatto") && c.includes("Cambiare") && !c.includes("motivo"), c.join());
+  check("proprietà nascosta", c.length === 8 && !c.includes("motivo"), c.join());
   await page.waitForTimeout(1200);
   await page.reload({ waitUntil: "domcontentloaded" });
   await page.waitForSelector('[data-testid="db-list-head"]', { timeout: 20000 });
   c = await cols();
-  check("scelta salvata dopo il ricarico", c.includes("fatto") && c.includes("Cambiare") && c.length === 7, c.join());
+  check("scelta salvata dopo il ricarico", c.length === 8 && !c.includes("motivo"), c.join());
 } catch (e) {
   console.error(e);
   failed++;

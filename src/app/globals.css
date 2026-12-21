@@ -652,13 +652,32 @@ html.neu[data-theme="dark"] {
 .db-grid > tfoot > tr > td { border-bottom: 0; }
 .db-hover:hover { background: var(--db-hover); }
 .db-line { border-color: var(--db-line); }
+.db-list-scroll {
+  overflow: auto;
+  max-height: max(320px, calc(100dvh - 280px));
+  overscroll-behavior-x: contain;
+}
 .db-list-head, .db-list-row {
   display: grid;
   column-gap: 12px;
   align-items: center;
   width: 100%;
-  padding: 0 6px;
+  padding: 0 6px 0 0;
 }
+.db-list-head { position: sticky; top: 0; z-index: 3; background: var(--app-bg); }
+/* colonna titolo sempre visibile a sinistra durante lo scroll orizzontale */
+.db-list-title {
+  position: sticky;
+  left: 0;
+  z-index: 2;
+  padding: 0 8px 0 6px;
+  text-overflow: clip;
+  background: var(--app-bg);
+  /* il riquadro copre anche lo spazio tra le colonne, così il contenuto che scorre non si intravede */
+  box-shadow: 12px 0 0 var(--app-bg), 13px 0 0 var(--db-line);
+}
+.db-list-head .db-list-title { z-index: 4; }
+.db-list-row:hover .db-list-title { background: color-mix(in srgb, var(--app-bg), var(--db-hover)); }
 .db-list-head { height: 30px; border-bottom: 1px solid var(--db-line); font-size: 12px; color: var(--app-text3); }
 .db-list-row { height: 38px; }
 .db-list-cell { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
