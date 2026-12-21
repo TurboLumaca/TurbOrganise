@@ -8,14 +8,14 @@ import { sharePage, unsharePage } from "./sharing";
 import { findBacklinks } from "./backlinks";
 import { markdownToBlocks, blocksToMarkdown } from "./markdown";
 import { mdToBlocks } from "./page-links";
-import { columnInfo, normalizeOptions, parseFilters, parseSorts, queryDatabase } from "./db-rows";
+import { columnInfo, normalizeOptions, normalizeViews, queryDatabase } from "./db-rows";
 import { makeTwoWay } from "./relations";
+import { DEFAULT_HOME_VIEWS, homeSources, mergeColumns, queryHome, readHomeConfig, saveHomeConfig } from "./home";
 import { ID, WS, parseJson, resolveWorkspace, pageUrl, type Args, type Col, type McpUser } from "./mcp-util";
 
 /** Strumenti MCP aggiuntivi: schema dei database, cestino, spostamenti, viste, commenti, versioni, condivisione, file. */
 
 const MAX_FILE_BYTES = 4 * 1024 * 1024;
-const VIEW_TYPES = ["table", "board", "list", "gallery", "calendar", "timeline", "chart"];
 
 type Handler = (args: Args, user: McpUser, baseUrl: string) => Promise<unknown>;
 
@@ -181,33 +181,38 @@ const query_database: Handler = async (a, u) => {
 
 const set_database_views: Handler = async (a, u) => {
   const { db, cols } = await writableDatabase(a.database_id, u);
-  if (!Array.isArray(a.views)) throw new Error("views deve essere un elenco di viste");
-  if (a.views.length === 0 || a.views.length > 30) throw new Error("Servono da 1 a 30 viste");
-  const ids = new Set<string>();
-  for (const [i, v] of a.views.entries()) {
-    if (!v || typeof v !== "object") throw new Error(`Vista ${i + 1} non valida`);
-    if (typeof v.id !== "string" || !v.id) throw new Error(`Vista ${i + 1}: serve un id (stringa)`);
-    if (ids.has(v.id)) throw new Error(`Vista ${i + 1}: id duplicato «${v.id}»`);
-    ids.add(v.id);
-    if (typeof v.name !== "string") throw new Error(`Vista ${i + 1}: serve name`);
-    if (!VIEW_TYPES.includes(v.type)) throw new Error(`Vista ${i + 1}: type deve essere uno tra ${VIEW_TYPES.join(", ")}`);
-    try {
-      parseFilters(v.filters, cols);
-      parseSorts(v.sorts, cols);
-    } catch (e) {
-      throw new Error(`Vista «${v.name}»: ${(e as Error).message}`);
-    }
-    for (const key of ["groupBy", "dateBy"] as const) {
-      if (v[key] && !cols.some((c) => c.name === v[key])) throw new Error(`Vista «${v.name}»: ${key} «${v[key]}» non è una colonna`);
-    }
-    if (Array.isArray(v.filters)) v.filters = v.filters.map((f: Record<string, unknown>, j: number) => ({ id: String(f.id || `f${j}`), col: f.col ?? f.column, op: f.op, value: f.value === undefined || f.value === null ? "" : String(f.value) }));
-    if (Array.isArray(v.sorts)) v.sorts = v.sorts.map((x: Record<string, unknown>) => ({ name: x.name ?? x.column, dir: String(x.dir ?? "asc").startsWith("desc") ? "desc" : "asc" }));
-  }
+  a.views = normalizeViews(a.views, cols);
   const json = JSON.stringify(a.views);
   if (json.length > 200_000) throw new Error("Viste troppo grandi");
   const updated = await updatePageLocked(db.id, { databaseViews: json }, a.expected_version);
   return { ok: true, version: updated.version };
 };
+
+// ---------- Home personale (Task di tutti i workspace) ----------
+const get_home: Handler = async (_a, u) => {
+  const config = await readHomeConfig(u.id);
+  const sources = await homeSources(u, config);
+  return {
+    automatic: !Array.isArray(config.sources),
+    sources: sources.map((s) => ({ database_id: s.id, title: s.title, workspace: s.workspace.name, workspace_id: s.workspace.id })),
+    columns: mergeColumns(sources).map((c) => ({ ...columnInfo(c), ...(c.readOnly ? { read_only: true } : {}) })),
+    views: Array.isArray(config.views) && config.views.length ? config.views : DEFAULT_HOME_VIEWS,
+  };
+};
+
+const set_home: Handler = async (a, u) => {
+  if (a.sources === undefined && a.views === undefined) throw new Error("Indica sources e/o views");
+  let views: unknown;
+  if (a.views !== undefined) {
+    const sources = await homeSources(u, a.sources !== undefined ? { sources: a.sources } : undefined);
+    views = normalizeViews(a.views, mergeColumns(sources));
+  }
+  const cfg = await saveHomeConfig(u, { ...(a.sources !== undefined ? { sources: a.sources } : {}), ...(views ? { views: views as never } : {}) });
+  return { ok: true, automatic: !Array.isArray(cfg.sources) };
+};
+
+const query_home: Handler = async (a, u) =>
+  queryHome(u, { viewId: a.view, filters: a.filters, sorts: a.sorts, query: a.query, limit: a.limit, offset: a.offset });
 
 // ---------- commenti ----------
 const list_comments: Handler = async (a, u) => {
@@ -375,6 +380,7 @@ export const EXTRA_HANDLERS: Record<string, Handler> = {
   delete_page, list_trash, restore_page, purge_page,
   move_page, reorder_pages,
   get_database_views, set_database_views, query_database,
+  get_home, set_home, query_home,
   list_comments, add_comment, resolve_comment, delete_comment,
   list_versions, get_version, restore_version,
   get_permissions, share_page, unshare_page, set_visibility, set_public_link, get_backlinks,
@@ -480,6 +486,40 @@ export const EXTRA_DEFS = [
         offset: { type: "integer" },
       },
       required: ["database_id"],
+    },
+  },
+  {
+    name: "get_home",
+    description:
+      "Home personale: la vista che unisce i database «Task» di TUTTI i workspace di cui sei membro (o quelli scelti con set_home). Restituisce i database di origine, le colonne unite per nome (con la colonna calcolata «Workspace») e le viste salvate. Le righe restano nei loro database: per modificarle usa update_page sulla riga, per crearle create_page nel database del workspace giusto.",
+    inputSchema: { type: "object", properties: {} },
+  },
+  {
+    name: "query_home",
+    description:
+      "Cerca righe nella Home personale (Task di tutti i workspace) con filtri e ordinamenti come query_database; si può filtrare anche per «Workspace». Ogni riga riporta database_id e workspace di origine.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        view: { type: "string", description: "Vista della Home da usare (id o nome), facoltativa" },
+        filters: { type: "array", items: { type: "object", properties: { column: { type: "string" }, op: { type: "string" }, value: {} }, required: ["column", "op"] } },
+        sorts: { type: "array", items: { type: "object", properties: { column: { type: "string" }, dir: { type: "string", enum: ["asc", "desc"] } }, required: ["column"] } },
+        query: { type: "string" },
+        limit: { type: "integer", description: "Default 100, max 500" },
+        offset: { type: "integer" },
+      },
+    },
+  },
+  {
+    name: "set_home",
+    description:
+      "Configura la Home personale. sources: elenco di id di database da unire (null = automatico, cioè i database chiamati «Task» di ogni workspace). views: TUTTE le viste della Home, nella forma di set_database_views (colonne per nome, compresa «Workspace»).",
+    inputSchema: {
+      type: "object",
+      properties: {
+        sources: { type: ["array", "null"], items: { type: "string" } },
+        views: { type: "array", items: { type: "object" } },
+      },
     },
   },
   {

@@ -188,12 +188,12 @@ export default function CommandPalette({
 
         <CommandGroup heading="Viste">
           <CommandItem
-            value="Le mie Task Hub"
-            keywords={["task", "assegnate", "hub"]}
+            value="Home personale Task di tutti i workspace"
+            keywords={["task", "home", "hub", "le mie task"]}
             onSelect={() => go("?view=hub")}
           >
             <ListChecks aria-hidden />
-            <span>Le mie Task</span>
+            <span>Home personale</span>
           </CommandItem>
           <CommandItem value="Cestino" onSelect={() => go("?view=trash")}>
             <Trash2 aria-hidden />

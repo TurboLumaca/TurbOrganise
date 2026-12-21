@@ -21,6 +21,7 @@ import { getEditorBridge } from "./bridge";
 import { plainText } from "./behavior";
 import { formatShortcut } from "./platform";
 import { SYNC_CLIPBOARD_KEY } from "./blocks";
+import { createInlineDatabase } from "./DbViewBlock";
 
 const TURN = [
   { type: "paragraph", label: "Testo", props: {} },
@@ -226,6 +227,28 @@ export function useSlashItems(editor: ReturnType<typeof useBlockNoteEditor<any, 
               type: "pageRef",
               props: { pageId: created.id, title: created.title, icon: "📄" },
             } as never);
+          });
+        },
+      },
+      {
+        title: "Vista collegata di database",
+        subtext: "Mostra qui un database che esiste già, con una sua vista",
+        aliases: ["vista collegata", "linked view", "database collegato", "linked database", "vista database"],
+        group: "Avanzati",
+        onItemClick: () => {
+          insertOrUpdateBlockForSlashMenu(editor, { type: "dbView", props: { databaseId: "", viewId: "", title: "" } } as never);
+        },
+      },
+      {
+        title: "Database in linea",
+        subtext: "Crea un nuovo database dentro questa pagina",
+        aliases: ["database", "tabella database", "inline database", "database in linea"],
+        group: "Avanzati",
+        onItemClick: () => {
+          const bridge = getEditorBridge(editor);
+          if (!bridge?.workspaceId || !bridge.pageId) return;
+          void createInlineDatabase(bridge.workspaceId, bridge.pageId).then((created) => {
+            insertOrUpdateBlockForSlashMenu(editor, { type: "dbView", props: { databaseId: created.id, viewId: "", title: "Nuovo database" } } as never);
           });
         },
       },

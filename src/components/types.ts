@@ -46,6 +46,8 @@ export interface DbColumn {
   formula?: string;
   /** ID: prefisso facoltativo, es. "TASK" → TASK-12 */
   prefix?: string;
+  /** Solo lettura in questa vista (Home: colonna Workspace, relazioni) */
+  readOnly?: boolean;
 }
 
 export interface EditorBlockT {

@@ -20,7 +20,12 @@ export function parseJson<T>(s: string | null | undefined, fallback: T): T {
 }
 
 /** Workspace indicato, oppure l'unico a cui l'utente appartiene. */
-export async function resolveWorkspace(workspaceId: string | undefined, userId: string): Promise<{ id: string; slug: string }> {
+export async function resolveWorkspace(workspaceId: string | undefined, userId: string, parentId?: unknown): Promise<{ id: string; slug: string }> {
+  // con una pagina padre il workspace è il suo (niente workspace_id da ripetere quando se ne hanno più d'uno)
+  if (!workspaceId && typeof parentId === "string" && parentId) {
+    const parent = await prisma.page.findUnique({ where: { id: parentId }, select: { workspaceId: true } });
+    if (parent) workspaceId = parent.workspaceId;
+  }
   if (workspaceId) {
     const m = await prisma.workspaceMember.findUnique({
       where: { workspaceId_userId: { workspaceId, userId } },

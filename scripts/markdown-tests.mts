@@ -120,5 +120,10 @@ check("figli di un paragrafo", back[1].children?.[0]?.type === "paragraph", back
 check("blocco sconosciuto conservato", back[2].type === "synced" && back[2].props?.syncId === "s1", back[2]);
 check("callout con figli", back[3].type === "callout" && back[3].children?.[0]?.type === "bulletListItem" && back[3].props?.icon === "⚠️", back[3]);
 
+// vista collegata di un database
+const dbv = markdownToBlocks('<database id="db1" view="v2">Task &amp; co</database>\n<database>Solo titolo</database>');
+check("vista collegata letta", dbv[0].type === "dbView" && dbv[0].props?.databaseId === "db1" && dbv[0].props?.viewId === "v2" && dbv[0].props?.title === "Task & co" && dbv[1].props?.title === "Solo titolo", dbv);
+check("vista collegata riscritta", blocksToMarkdown(dbv) === '<database id="db1" view="v2">Task &amp; co</database>\n\n<database id="">Solo titolo</database>', blocksToMarkdown(dbv));
+
 console.log(bad ? `\n${bad} test falliti` : "\nTutti i test passati");
 process.exit(bad ? 1 : 0);

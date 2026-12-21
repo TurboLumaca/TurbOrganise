@@ -17,6 +17,8 @@ model User {
   name      String
   avatarUrl String?
   passwordHash String? // scrypt: "salt:hash" (accesso personale)
+  /// Home personale (JSON): database aggregati e viste. Vedi src/lib/home.ts
+  homeConfig   String?
   createdAt DateTime @default(now())
 
   sessions        Session[]

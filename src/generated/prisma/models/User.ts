@@ -30,6 +30,7 @@ export type UserMinAggregateOutputType = {
   name: string | null
   avatarUrl: string | null
   passwordHash: string | null
+  homeConfig: string | null
   createdAt: Date | null
 }
 
@@ -39,6 +40,7 @@ export type UserMaxAggregateOutputType = {
   name: string | null
   avatarUrl: string | null
   passwordHash: string | null
+  homeConfig: string | null
   createdAt: Date | null
 }
 
@@ -48,6 +50,7 @@ export type UserCountAggregateOutputType = {
   name: number
   avatarUrl: number
   passwordHash: number
+  homeConfig: number
   createdAt: number
   _all: number
 }
@@ -59,6 +62,7 @@ export type UserMinAggregateInputType = {
   name?: true
   avatarUrl?: true
   passwordHash?: true
+  homeConfig?: true
   createdAt?: true
 }
 
@@ -68,6 +72,7 @@ export type UserMaxAggregateInputType = {
   name?: true
   avatarUrl?: true
   passwordHash?: true
+  homeConfig?: true
   createdAt?: true
 }
 
@@ -77,6 +82,7 @@ export type UserCountAggregateInputType = {
   name?: true
   avatarUrl?: true
   passwordHash?: true
+  homeConfig?: true
   createdAt?: true
   _all?: true
 }
@@ -159,6 +165,7 @@ export type UserGroupByOutputType = {
   name: string
   avatarUrl: string | null
   passwordHash: string | null
+  homeConfig: string | null
   createdAt: Date
   _count: UserCountAggregateOutputType | null
   _min: UserMinAggregateOutputType | null
@@ -189,6 +196,7 @@ export type UserWhereInput = {
   name?: Prisma.StringFilter<"User"> | string
   avatarUrl?: Prisma.StringNullableFilter<"User"> | string | null
   passwordHash?: Prisma.StringNullableFilter<"User"> | string | null
+  homeConfig?: Prisma.StringNullableFilter<"User"> | string | null
   createdAt?: Prisma.DateTimeFilter<"User"> | Date | string
   sessions?: Prisma.SessionListRelationFilter
   files?: Prisma.FileBlobListRelationFilter
@@ -209,6 +217,7 @@ export type UserOrderByWithRelationInput = {
   name?: Prisma.SortOrder
   avatarUrl?: Prisma.SortOrderInput | Prisma.SortOrder
   passwordHash?: Prisma.SortOrderInput | Prisma.SortOrder
+  homeConfig?: Prisma.SortOrderInput | Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   sessions?: Prisma.SessionOrderByRelationAggregateInput
   files?: Prisma.FileBlobOrderByRelationAggregateInput
@@ -232,6 +241,7 @@ export type UserWhereUniqueInput = Prisma.AtLeast<{
   name?: Prisma.StringFilter<"User"> | string
   avatarUrl?: Prisma.StringNullableFilter<"User"> | string | null
   passwordHash?: Prisma.StringNullableFilter<"User"> | string | null
+  homeConfig?: Prisma.StringNullableFilter<"User"> | string | null
   createdAt?: Prisma.DateTimeFilter<"User"> | Date | string
   sessions?: Prisma.SessionListRelationFilter
   files?: Prisma.FileBlobListRelationFilter
@@ -252,6 +262,7 @@ export type UserOrderByWithAggregationInput = {
   name?: Prisma.SortOrder
   avatarUrl?: Prisma.SortOrderInput | Prisma.SortOrder
   passwordHash?: Prisma.SortOrderInput | Prisma.SortOrder
+  homeConfig?: Prisma.SortOrderInput | Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   _count?: Prisma.UserCountOrderByAggregateInput
   _max?: Prisma.UserMaxOrderByAggregateInput
@@ -267,6 +278,7 @@ export type UserScalarWhereWithAggregatesInput = {
   name?: Prisma.StringWithAggregatesFilter<"User"> | string
   avatarUrl?: Prisma.StringNullableWithAggregatesFilter<"User"> | string | null
   passwordHash?: Prisma.StringNullableWithAggregatesFilter<"User"> | string | null
+  homeConfig?: Prisma.StringNullableWithAggregatesFilter<"User"> | string | null
   createdAt?: Prisma.DateTimeWithAggregatesFilter<"User"> | Date | string
 }
 
@@ -276,6 +288,7 @@ export type UserCreateInput = {
   name: string
   avatarUrl?: string | null
   passwordHash?: string | null
+  homeConfig?: string | null
   createdAt?: Date | string
   sessions?: Prisma.SessionCreateNestedManyWithoutUserInput
   files?: Prisma.FileBlobCreateNestedManyWithoutUserInput
@@ -296,6 +309,7 @@ export type UserUncheckedCreateInput = {
   name: string
   avatarUrl?: string | null
   passwordHash?: string | null
+  homeConfig?: string | null
   createdAt?: Date | string
   sessions?: Prisma.SessionUncheckedCreateNestedManyWithoutUserInput
   files?: Prisma.FileBlobUncheckedCreateNestedManyWithoutUserInput
@@ -316,6 +330,7 @@ export type UserUpdateInput = {
   name?: Prisma.StringFieldUpdateOperationsInput | string
   avatarUrl?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   passwordHash?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  homeConfig?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   sessions?: Prisma.SessionUpdateManyWithoutUserNestedInput
   files?: Prisma.FileBlobUpdateManyWithoutUserNestedInput
@@ -336,6 +351,7 @@ export type UserUncheckedUpdateInput = {
   name?: Prisma.StringFieldUpdateOperationsInput | string
   avatarUrl?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   passwordHash?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  homeConfig?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   sessions?: Prisma.SessionUncheckedUpdateManyWithoutUserNestedInput
   files?: Prisma.FileBlobUncheckedUpdateManyWithoutUserNestedInput
@@ -356,6 +372,7 @@ export type UserCreateManyInput = {
   name: string
   avatarUrl?: string | null
   passwordHash?: string | null
+  homeConfig?: string | null
   createdAt?: Date | string
 }
 
@@ -365,6 +382,7 @@ export type UserUpdateManyMutationInput = {
   name?: Prisma.StringFieldUpdateOperationsInput | string
   avatarUrl?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   passwordHash?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  homeConfig?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
 
@@ -374,6 +392,7 @@ export type UserUncheckedUpdateManyInput = {
   name?: Prisma.StringFieldUpdateOperationsInput | string
   avatarUrl?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   passwordHash?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  homeConfig?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
 
@@ -383,6 +402,7 @@ export type UserCountOrderByAggregateInput = {
   name?: Prisma.SortOrder
   avatarUrl?: Prisma.SortOrder
   passwordHash?: Prisma.SortOrder
+  homeConfig?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
 }
 
@@ -392,6 +412,7 @@ export type UserMaxOrderByAggregateInput = {
   name?: Prisma.SortOrder
   avatarUrl?: Prisma.SortOrder
   passwordHash?: Prisma.SortOrder
+  homeConfig?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
 }
 
@@ -401,6 +422,7 @@ export type UserMinOrderByAggregateInput = {
   name?: Prisma.SortOrder
   avatarUrl?: Prisma.SortOrder
   passwordHash?: Prisma.SortOrder
+  homeConfig?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
 }
 
@@ -588,6 +610,7 @@ export type UserCreateWithoutOwnedWorkspacesInput = {
   name: string
   avatarUrl?: string | null
   passwordHash?: string | null
+  homeConfig?: string | null
   createdAt?: Date | string
   sessions?: Prisma.SessionCreateNestedManyWithoutUserInput
   files?: Prisma.FileBlobCreateNestedManyWithoutUserInput
@@ -607,6 +630,7 @@ export type UserUncheckedCreateWithoutOwnedWorkspacesInput = {
   name: string
   avatarUrl?: string | null
   passwordHash?: string | null
+  homeConfig?: string | null
   createdAt?: Date | string
   sessions?: Prisma.SessionUncheckedCreateNestedManyWithoutUserInput
   files?: Prisma.FileBlobUncheckedCreateNestedManyWithoutUserInput
@@ -642,6 +666,7 @@ export type UserUpdateWithoutOwnedWorkspacesInput = {
   name?: Prisma.StringFieldUpdateOperationsInput | string
   avatarUrl?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   passwordHash?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  homeConfig?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   sessions?: Prisma.SessionUpdateManyWithoutUserNestedInput
   files?: Prisma.FileBlobUpdateManyWithoutUserNestedInput
@@ -661,6 +686,7 @@ export type UserUncheckedUpdateWithoutOwnedWorkspacesInput = {
   name?: Prisma.StringFieldUpdateOperationsInput | string
   avatarUrl?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   passwordHash?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  homeConfig?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   sessions?: Prisma.SessionUncheckedUpdateManyWithoutUserNestedInput
   files?: Prisma.FileBlobUncheckedUpdateManyWithoutUserNestedInput
@@ -680,6 +706,7 @@ export type UserCreateWithoutMembershipsInput = {
   name: string
   avatarUrl?: string | null
   passwordHash?: string | null
+  homeConfig?: string | null
   createdAt?: Date | string
   sessions?: Prisma.SessionCreateNestedManyWithoutUserInput
   files?: Prisma.FileBlobCreateNestedManyWithoutUserInput
@@ -699,6 +726,7 @@ export type UserUncheckedCreateWithoutMembershipsInput = {
   name: string
   avatarUrl?: string | null
   passwordHash?: string | null
+  homeConfig?: string | null
   createdAt?: Date | string
   sessions?: Prisma.SessionUncheckedCreateNestedManyWithoutUserInput
   files?: Prisma.FileBlobUncheckedCreateNestedManyWithoutUserInput
@@ -734,6 +762,7 @@ export type UserUpdateWithoutMembershipsInput = {
   name?: Prisma.StringFieldUpdateOperationsInput | string
   avatarUrl?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   passwordHash?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  homeConfig?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   sessions?: Prisma.SessionUpdateManyWithoutUserNestedInput
   files?: Prisma.FileBlobUpdateManyWithoutUserNestedInput
@@ -753,6 +782,7 @@ export type UserUncheckedUpdateWithoutMembershipsInput = {
   name?: Prisma.StringFieldUpdateOperationsInput | string
   avatarUrl?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   passwordHash?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  homeConfig?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   sessions?: Prisma.SessionUncheckedUpdateManyWithoutUserNestedInput
   files?: Prisma.FileBlobUncheckedUpdateManyWithoutUserNestedInput
@@ -772,6 +802,7 @@ export type UserCreateWithoutCreatedPagesInput = {
   name: string
   avatarUrl?: string | null
   passwordHash?: string | null
+  homeConfig?: string | null
   createdAt?: Date | string
   sessions?: Prisma.SessionCreateNestedManyWithoutUserInput
   files?: Prisma.FileBlobCreateNestedManyWithoutUserInput
@@ -791,6 +822,7 @@ export type UserUncheckedCreateWithoutCreatedPagesInput = {
   name: string
   avatarUrl?: string | null
   passwordHash?: string | null
+  homeConfig?: string | null
   createdAt?: Date | string
   sessions?: Prisma.SessionUncheckedCreateNestedManyWithoutUserInput
   files?: Prisma.FileBlobUncheckedCreateNestedManyWithoutUserInput
@@ -815,6 +847,7 @@ export type UserCreateWithoutAssignedTasksInput = {
   name: string
   avatarUrl?: string | null
   passwordHash?: string | null
+  homeConfig?: string | null
   createdAt?: Date | string
   sessions?: Prisma.SessionCreateNestedManyWithoutUserInput
   files?: Prisma.FileBlobCreateNestedManyWithoutUserInput
@@ -834,6 +867,7 @@ export type UserUncheckedCreateWithoutAssignedTasksInput = {
   name: string
   avatarUrl?: string | null
   passwordHash?: string | null
+  homeConfig?: string | null
   createdAt?: Date | string
   sessions?: Prisma.SessionUncheckedCreateNestedManyWithoutUserInput
   files?: Prisma.FileBlobUncheckedCreateNestedManyWithoutUserInput
@@ -869,6 +903,7 @@ export type UserUpdateWithoutCreatedPagesInput = {
   name?: Prisma.StringFieldUpdateOperationsInput | string
   avatarUrl?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   passwordHash?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  homeConfig?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   sessions?: Prisma.SessionUpdateManyWithoutUserNestedInput
   files?: Prisma.FileBlobUpdateManyWithoutUserNestedInput
@@ -888,6 +923,7 @@ export type UserUncheckedUpdateWithoutCreatedPagesInput = {
   name?: Prisma.StringFieldUpdateOperationsInput | string
   avatarUrl?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   passwordHash?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  homeConfig?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   sessions?: Prisma.SessionUncheckedUpdateManyWithoutUserNestedInput
   files?: Prisma.FileBlobUncheckedUpdateManyWithoutUserNestedInput
@@ -918,6 +954,7 @@ export type UserUpdateWithoutAssignedTasksInput = {
   name?: Prisma.StringFieldUpdateOperationsInput | string
   avatarUrl?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   passwordHash?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  homeConfig?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   sessions?: Prisma.SessionUpdateManyWithoutUserNestedInput
   files?: Prisma.FileBlobUpdateManyWithoutUserNestedInput
@@ -937,6 +974,7 @@ export type UserUncheckedUpdateWithoutAssignedTasksInput = {
   name?: Prisma.StringFieldUpdateOperationsInput | string
   avatarUrl?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   passwordHash?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  homeConfig?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   sessions?: Prisma.SessionUncheckedUpdateManyWithoutUserNestedInput
   files?: Prisma.FileBlobUncheckedUpdateManyWithoutUserNestedInput
@@ -956,6 +994,7 @@ export type UserCreateWithoutPagePermissionsInput = {
   name: string
   avatarUrl?: string | null
   passwordHash?: string | null
+  homeConfig?: string | null
   createdAt?: Date | string
   sessions?: Prisma.SessionCreateNestedManyWithoutUserInput
   files?: Prisma.FileBlobCreateNestedManyWithoutUserInput
@@ -975,6 +1014,7 @@ export type UserUncheckedCreateWithoutPagePermissionsInput = {
   name: string
   avatarUrl?: string | null
   passwordHash?: string | null
+  homeConfig?: string | null
   createdAt?: Date | string
   sessions?: Prisma.SessionUncheckedCreateNestedManyWithoutUserInput
   files?: Prisma.FileBlobUncheckedCreateNestedManyWithoutUserInput
@@ -1010,6 +1050,7 @@ export type UserUpdateWithoutPagePermissionsInput = {
   name?: Prisma.StringFieldUpdateOperationsInput | string
   avatarUrl?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   passwordHash?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  homeConfig?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   sessions?: Prisma.SessionUpdateManyWithoutUserNestedInput
   files?: Prisma.FileBlobUpdateManyWithoutUserNestedInput
@@ -1029,6 +1070,7 @@ export type UserUncheckedUpdateWithoutPagePermissionsInput = {
   name?: Prisma.StringFieldUpdateOperationsInput | string
   avatarUrl?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   passwordHash?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  homeConfig?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   sessions?: Prisma.SessionUncheckedUpdateManyWithoutUserNestedInput
   files?: Prisma.FileBlobUncheckedUpdateManyWithoutUserNestedInput
@@ -1048,6 +1090,7 @@ export type UserCreateWithoutVersionsInput = {
   name: string
   avatarUrl?: string | null
   passwordHash?: string | null
+  homeConfig?: string | null
   createdAt?: Date | string
   sessions?: Prisma.SessionCreateNestedManyWithoutUserInput
   files?: Prisma.FileBlobCreateNestedManyWithoutUserInput
@@ -1067,6 +1110,7 @@ export type UserUncheckedCreateWithoutVersionsInput = {
   name: string
   avatarUrl?: string | null
   passwordHash?: string | null
+  homeConfig?: string | null
   createdAt?: Date | string
   sessions?: Prisma.SessionUncheckedCreateNestedManyWithoutUserInput
   files?: Prisma.FileBlobUncheckedCreateNestedManyWithoutUserInput
@@ -1102,6 +1146,7 @@ export type UserUpdateWithoutVersionsInput = {
   name?: Prisma.StringFieldUpdateOperationsInput | string
   avatarUrl?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   passwordHash?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  homeConfig?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   sessions?: Prisma.SessionUpdateManyWithoutUserNestedInput
   files?: Prisma.FileBlobUpdateManyWithoutUserNestedInput
@@ -1121,6 +1166,7 @@ export type UserUncheckedUpdateWithoutVersionsInput = {
   name?: Prisma.StringFieldUpdateOperationsInput | string
   avatarUrl?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   passwordHash?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  homeConfig?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   sessions?: Prisma.SessionUncheckedUpdateManyWithoutUserNestedInput
   files?: Prisma.FileBlobUncheckedUpdateManyWithoutUserNestedInput
@@ -1140,6 +1186,7 @@ export type UserCreateWithoutCommentsInput = {
   name: string
   avatarUrl?: string | null
   passwordHash?: string | null
+  homeConfig?: string | null
   createdAt?: Date | string
   sessions?: Prisma.SessionCreateNestedManyWithoutUserInput
   files?: Prisma.FileBlobCreateNestedManyWithoutUserInput
@@ -1159,6 +1206,7 @@ export type UserUncheckedCreateWithoutCommentsInput = {
   name: string
   avatarUrl?: string | null
   passwordHash?: string | null
+  homeConfig?: string | null
   createdAt?: Date | string
   sessions?: Prisma.SessionUncheckedCreateNestedManyWithoutUserInput
   files?: Prisma.FileBlobUncheckedCreateNestedManyWithoutUserInput
@@ -1194,6 +1242,7 @@ export type UserUpdateWithoutCommentsInput = {
   name?: Prisma.StringFieldUpdateOperationsInput | string
   avatarUrl?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   passwordHash?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  homeConfig?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   sessions?: Prisma.SessionUpdateManyWithoutUserNestedInput
   files?: Prisma.FileBlobUpdateManyWithoutUserNestedInput
@@ -1213,6 +1262,7 @@ export type UserUncheckedUpdateWithoutCommentsInput = {
   name?: Prisma.StringFieldUpdateOperationsInput | string
   avatarUrl?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   passwordHash?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  homeConfig?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   sessions?: Prisma.SessionUncheckedUpdateManyWithoutUserNestedInput
   files?: Prisma.FileBlobUncheckedUpdateManyWithoutUserNestedInput
@@ -1232,6 +1282,7 @@ export type UserCreateWithoutNotificationsInput = {
   name: string
   avatarUrl?: string | null
   passwordHash?: string | null
+  homeConfig?: string | null
   createdAt?: Date | string
   sessions?: Prisma.SessionCreateNestedManyWithoutUserInput
   files?: Prisma.FileBlobCreateNestedManyWithoutUserInput
@@ -1251,6 +1302,7 @@ export type UserUncheckedCreateWithoutNotificationsInput = {
   name: string
   avatarUrl?: string | null
   passwordHash?: string | null
+  homeConfig?: string | null
   createdAt?: Date | string
   sessions?: Prisma.SessionUncheckedCreateNestedManyWithoutUserInput
   files?: Prisma.FileBlobUncheckedCreateNestedManyWithoutUserInput
@@ -1286,6 +1338,7 @@ export type UserUpdateWithoutNotificationsInput = {
   name?: Prisma.StringFieldUpdateOperationsInput | string
   avatarUrl?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   passwordHash?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  homeConfig?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   sessions?: Prisma.SessionUpdateManyWithoutUserNestedInput
   files?: Prisma.FileBlobUpdateManyWithoutUserNestedInput
@@ -1305,6 +1358,7 @@ export type UserUncheckedUpdateWithoutNotificationsInput = {
   name?: Prisma.StringFieldUpdateOperationsInput | string
   avatarUrl?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   passwordHash?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  homeConfig?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   sessions?: Prisma.SessionUncheckedUpdateManyWithoutUserNestedInput
   files?: Prisma.FileBlobUncheckedUpdateManyWithoutUserNestedInput
@@ -1324,6 +1378,7 @@ export type UserCreateWithoutApiTokensInput = {
   name: string
   avatarUrl?: string | null
   passwordHash?: string | null
+  homeConfig?: string | null
   createdAt?: Date | string
   sessions?: Prisma.SessionCreateNestedManyWithoutUserInput
   files?: Prisma.FileBlobCreateNestedManyWithoutUserInput
@@ -1343,6 +1398,7 @@ export type UserUncheckedCreateWithoutApiTokensInput = {
   name: string
   avatarUrl?: string | null
   passwordHash?: string | null
+  homeConfig?: string | null
   createdAt?: Date | string
   sessions?: Prisma.SessionUncheckedCreateNestedManyWithoutUserInput
   files?: Prisma.FileBlobUncheckedCreateNestedManyWithoutUserInput
@@ -1378,6 +1434,7 @@ export type UserUpdateWithoutApiTokensInput = {
   name?: Prisma.StringFieldUpdateOperationsInput | string
   avatarUrl?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   passwordHash?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  homeConfig?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   sessions?: Prisma.SessionUpdateManyWithoutUserNestedInput
   files?: Prisma.FileBlobUpdateManyWithoutUserNestedInput
@@ -1397,6 +1454,7 @@ export type UserUncheckedUpdateWithoutApiTokensInput = {
   name?: Prisma.StringFieldUpdateOperationsInput | string
   avatarUrl?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   passwordHash?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  homeConfig?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   sessions?: Prisma.SessionUncheckedUpdateManyWithoutUserNestedInput
   files?: Prisma.FileBlobUncheckedUpdateManyWithoutUserNestedInput
@@ -1416,6 +1474,7 @@ export type UserCreateWithoutSessionsInput = {
   name: string
   avatarUrl?: string | null
   passwordHash?: string | null
+  homeConfig?: string | null
   createdAt?: Date | string
   files?: Prisma.FileBlobCreateNestedManyWithoutUserInput
   ownedWorkspaces?: Prisma.WorkspaceCreateNestedManyWithoutOwnerInput
@@ -1435,6 +1494,7 @@ export type UserUncheckedCreateWithoutSessionsInput = {
   name: string
   avatarUrl?: string | null
   passwordHash?: string | null
+  homeConfig?: string | null
   createdAt?: Date | string
   files?: Prisma.FileBlobUncheckedCreateNestedManyWithoutUserInput
   ownedWorkspaces?: Prisma.WorkspaceUncheckedCreateNestedManyWithoutOwnerInput
@@ -1470,6 +1530,7 @@ export type UserUpdateWithoutSessionsInput = {
   name?: Prisma.StringFieldUpdateOperationsInput | string
   avatarUrl?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   passwordHash?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  homeConfig?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   files?: Prisma.FileBlobUpdateManyWithoutUserNestedInput
   ownedWorkspaces?: Prisma.WorkspaceUpdateManyWithoutOwnerNestedInput
@@ -1489,6 +1550,7 @@ export type UserUncheckedUpdateWithoutSessionsInput = {
   name?: Prisma.StringFieldUpdateOperationsInput | string
   avatarUrl?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   passwordHash?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  homeConfig?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   files?: Prisma.FileBlobUncheckedUpdateManyWithoutUserNestedInput
   ownedWorkspaces?: Prisma.WorkspaceUncheckedUpdateManyWithoutOwnerNestedInput
@@ -1508,6 +1570,7 @@ export type UserCreateWithoutFilesInput = {
   name: string
   avatarUrl?: string | null
   passwordHash?: string | null
+  homeConfig?: string | null
   createdAt?: Date | string
   sessions?: Prisma.SessionCreateNestedManyWithoutUserInput
   ownedWorkspaces?: Prisma.WorkspaceCreateNestedManyWithoutOwnerInput
@@ -1527,6 +1590,7 @@ export type UserUncheckedCreateWithoutFilesInput = {
   name: string
   avatarUrl?: string | null
   passwordHash?: string | null
+  homeConfig?: string | null
   createdAt?: Date | string
   sessions?: Prisma.SessionUncheckedCreateNestedManyWithoutUserInput
   ownedWorkspaces?: Prisma.WorkspaceUncheckedCreateNestedManyWithoutOwnerInput
@@ -1562,6 +1626,7 @@ export type UserUpdateWithoutFilesInput = {
   name?: Prisma.StringFieldUpdateOperationsInput | string
   avatarUrl?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   passwordHash?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  homeConfig?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   sessions?: Prisma.SessionUpdateManyWithoutUserNestedInput
   ownedWorkspaces?: Prisma.WorkspaceUpdateManyWithoutOwnerNestedInput
@@ -1581,6 +1646,7 @@ export type UserUncheckedUpdateWithoutFilesInput = {
   name?: Prisma.StringFieldUpdateOperationsInput | string
   avatarUrl?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   passwordHash?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  homeConfig?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   sessions?: Prisma.SessionUncheckedUpdateManyWithoutUserNestedInput
   ownedWorkspaces?: Prisma.WorkspaceUncheckedUpdateManyWithoutOwnerNestedInput
@@ -1721,6 +1787,7 @@ export type UserSelect<ExtArgs extends runtime.Types.Extensions.InternalArgs = r
   name?: boolean
   avatarUrl?: boolean
   passwordHash?: boolean
+  homeConfig?: boolean
   createdAt?: boolean
   sessions?: boolean | Prisma.User$sessionsArgs<ExtArgs>
   files?: boolean | Prisma.User$filesArgs<ExtArgs>
@@ -1742,6 +1809,7 @@ export type UserSelectCreateManyAndReturn<ExtArgs extends runtime.Types.Extensio
   name?: boolean
   avatarUrl?: boolean
   passwordHash?: boolean
+  homeConfig?: boolean
   createdAt?: boolean
 }, ExtArgs["result"]["user"]>
 
@@ -1751,6 +1819,7 @@ export type UserSelectUpdateManyAndReturn<ExtArgs extends runtime.Types.Extensio
   name?: boolean
   avatarUrl?: boolean
   passwordHash?: boolean
+  homeConfig?: boolean
   createdAt?: boolean
 }, ExtArgs["result"]["user"]>
 
@@ -1760,10 +1829,11 @@ export type UserSelectScalar = {
   name?: boolean
   avatarUrl?: boolean
   passwordHash?: boolean
+  homeConfig?: boolean
   createdAt?: boolean
 }
 
-export type UserOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "email" | "name" | "avatarUrl" | "passwordHash" | "createdAt", ExtArgs["result"]["user"]>
+export type UserOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "email" | "name" | "avatarUrl" | "passwordHash" | "homeConfig" | "createdAt", ExtArgs["result"]["user"]>
 export type UserInclude<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   sessions?: boolean | Prisma.User$sessionsArgs<ExtArgs>
   files?: boolean | Prisma.User$filesArgs<ExtArgs>
@@ -1802,6 +1872,10 @@ export type $UserPayload<ExtArgs extends runtime.Types.Extensions.InternalArgs =
     name: string
     avatarUrl: string | null
     passwordHash: string | null
+    /**
+     * Home personale (JSON): database aggregati e viste. Vedi src/lib/home.ts
+     */
+    homeConfig: string | null
     createdAt: Date
   }, ExtArgs["result"]["user"]>
   composites: {}
@@ -2242,6 +2316,7 @@ export interface UserFieldRefs {
   readonly name: Prisma.FieldRef<"User", 'String'>
   readonly avatarUrl: Prisma.FieldRef<"User", 'String'>
   readonly passwordHash: Prisma.FieldRef<"User", 'String'>
+  readonly homeConfig: Prisma.FieldRef<"User", 'String'>
   readonly createdAt: Prisma.FieldRef<"User", 'DateTime'>
 }
     

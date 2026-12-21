@@ -457,7 +457,7 @@ export default function Sidebar(props: SidebarProps) {
 
   const navItems: { icon: React.ReactNode; label: string; active?: boolean; href?: string; onClick: () => void }[] = [
     { icon: <Home />, label: "Home", active: !view && !pageId, href: `/w/${slug}`, onClick: () => onNavigate("") },
-    { icon: <ListChecks />, label: "Le mie Task", active: view === "hub", href: `/w/${slug}?view=hub`, onClick: () => onNavigate("?view=hub") },
+    { icon: <ListChecks />, label: "Home personale", active: view === "hub", href: `/w/${slug}?view=hub`, onClick: () => onNavigate("?view=hub") },
     { icon: <FilePlus2 />, label: "Nuova pagina", onClick: () => onCreatePage(null) },
     { icon: <Table2 />, label: "Nuovo database", onClick: () => onCreatePage(null, true) },
     { icon: <Trash2 />, label: "Cestino", active: view === "trash", href: `/w/${slug}?view=trash`, onClick: () => onNavigate("?view=trash") },
@@ -713,7 +713,7 @@ export function SidebarMobile({ slug, user, currentWorkspace, workspaces, pages,
         <Home className="size-3.5" aria-hidden /> Home
       </a>
       <a href={`/w/${slug}?view=hub`} onClick={(e) => go(e, () => onNavigate("?view=hub"))} className={chip(view === "hub")}>
-        <ListChecks className="size-3.5" aria-hidden /> Le mie Task
+        <ListChecks className="size-3.5" aria-hidden /> Home personale
       </a>
       <button type="button" onClick={() => onCreatePage(null)} className={chip(false)}>
         <FilePlus2 className="size-3.5" aria-hidden /> Nuova pagina

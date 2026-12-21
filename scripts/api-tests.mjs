@@ -593,12 +593,12 @@ test("MCP Server (JSON-RPC)", async (t) => {
     assert.equal(status, 401);
   });
 
-  await t.test("initialize + tools/list → 37 tools", async () => {
+  await t.test("initialize + tools/list → 40 tools", async () => {
     const init = await jsonrpc(bearer, "initialize", { protocolVersion: "2025-03-26", capabilities: {}, clientInfo: { name: "test", version: "0" } });
     assert.equal(init.status, 200);
     assert.equal(init.data.result.protocolVersion, "2025-03-26");
     const tools = await jsonrpc(bearer, "tools/list");
-    assert.equal(tools.data.result.tools.length, 37);
+    assert.equal(tools.data.result.tools.length, 40);
   });
 
   await t.test("create_page con markdown + children ricorsivi", async () => {
@@ -906,6 +906,94 @@ test("MCP: schema, cestino, spostamenti, viste, commenti, versioni, condivisione
     await tool("delete_column", { database_id: reg.id, column: "Esercizio" });
     const esCols = (await tool("get_page", { page_id: es.id })).columns;
     assert.ok(esCols.some((c) => c.name === "Registro" && !c.two_way));
+  });
+
+  await t.test("Home personale: Task di più workspace in una vista, viste collegate nelle pagine", async () => {
+    const wsB = (await call("/api/workspaces", { method: "POST", jar: A.jar, body: { name: `Casa ${stamp}` } })).data;
+    const taskA = await tool("create_database", {
+      workspace_id: wsA.id, title: "Task",
+      schema: [
+        { name: "Stato", type: "status", options: [{ label: "Da fare", group: "todo" }, { label: "Fatto", group: "done" }] },
+        { name: "Sezione", type: "select", options: ["Sviluppo", "Vendite"] },
+      ],
+    });
+    const taskB = await tool("create_database", {
+      workspace_id: wsB.id, title: "Task",
+      schema: [
+        { name: "Stato", type: "status", options: [{ label: "Da fare", group: "todo" }, { label: "Bloccato", group: "in_progress" }, { label: "Fatto", group: "done" }] },
+        { name: "Scadenza", type: "date" },
+      ],
+    });
+    assert.ok(!taskA.error && !taskB.error, taskA.error || taskB.error);
+    await tool("create_page", { parent_id: taskA.id, title: `A1 ${stamp}`, properties: { Stato: "Da fare", Sezione: "Sviluppo" } });
+    await tool("create_page", { parent_id: taskA.id, title: `A2 ${stamp}`, properties: { Stato: "Fatto" } });
+    const b1 = (await tool("create_page", { parent_id: taskB.id, title: `B1 ${stamp}`, properties: { Stato: "Bloccato", Scadenza: "2027-01-10" } })).id;
+
+    // automatico: tutti i database «Task» dei workspace di cui sono membro
+    const home = await tool("get_home", {});
+    assert.equal(home.automatic, true);
+    const ids = home.sources.map((x) => x.database_id);
+    assert.ok(ids.includes(taskA.id) && ids.includes(taskB.id), JSON.stringify(home.sources));
+    const ws = home.columns.find((c) => c.name === "Workspace");
+    assert.ok(ws && ws.read_only, "colonna Workspace calcolata");
+    assert.deepEqual(home.columns.find((c) => c.name === "Stato").options.map((o) => o.label).filter((l) => ["Da fare", "Fatto", "Bloccato"].includes(l)).sort(), ["Bloccato", "Da fare", "Fatto"], "opzioni unite");
+    assert.ok(home.columns.some((c) => c.name === "Sezione") && home.columns.some((c) => c.name === "Scadenza"));
+
+    let q = await tool("query_home", { filters: [{ column: "Workspace", op: "is", value: wsB.name }] });
+    assert.deepEqual(q.rows.map((r) => r.title), [`B1 ${stamp}`]);
+    assert.equal(q.rows[0].database_id, taskB.id);
+    assert.equal(q.rows[0].properties.Scadenza, "2027-01-10");
+    q = await tool("query_home", { query: stamp, filters: [{ column: "Stato", op: "is_not", value: "Fatto" }], sorts: [{ column: "Titolo", dir: "desc" }] });
+    assert.deepEqual(q.rows.map((r) => r.title), [`B1 ${stamp}`, `A1 ${stamp}`]);
+
+    // viste della Home (colonne per nome, anche Workspace)
+    const sv = await tool("set_home", { views: [{ id: "h1", name: "Per workspace", type: "board", groupBy: "Workspace", filters: [{ col: "Stato", op: "is_not", value: "Fatto" }] }] });
+    assert.ok(!sv.error, sv.error);
+    q = await tool("query_home", { view: "Per workspace", query: stamp });
+    assert.equal(q.total, 2);
+    assert.ok((await tool("set_home", { views: [{ id: "h1", name: "X", type: "table", groupBy: "Nope" }] })).error, "colonna sconosciuta");
+    assert.ok((await tool("set_home", { sources: ["inesistente"] })).error, "database non accessibile");
+
+    // REST per l'interfaccia: righe per id di colonna unita, parentId = database di origine
+    let r = await call("/api/home", { jar: A.jar });
+    assert.equal(r.status, 200);
+    const wsCol = r.data.columns.find((c) => c.name === "Workspace");
+    const row = r.data.rows.find((x) => x.id === b1);
+    assert.equal(row.parentId, taskB.id);
+    assert.equal(row.properties[wsCol.id], wsB.name);
+    assert.equal(r.data.views[0].name, "Per workspace");
+    // la riga si modifica nel suo database (come fa l'interfaccia della Home)
+    const statoB = r.data.sources.find((x) => x.id === taskB.id).columns.find((c) => c.name === "Stato").id;
+    await call(`/api/pages/${b1}`, { method: "PATCH", jar: A.jar, body: { propertiesPatch: { [statoB]: "Fatto" } } });
+    assert.equal((await tool("get_page", { page_id: b1 })).properties.Stato, "Fatto");
+    // scelta manuale dei database e ritorno all'automatico
+    assert.equal((await call("/api/home", { method: "PUT", jar: A.jar, body: { sources: [taskA.id] } })).status, 200);
+    r = await call("/api/home", { jar: A.jar });
+    assert.deepEqual(r.data.sources.map((x) => x.id), [taskA.id]);
+    assert.equal(r.data.configured, true);
+    const cand = await call("/api/home?candidates=1", { jar: A.jar });
+    assert.ok(cand.data.some((c) => c.id === taskB.id));
+    await call("/api/home", { method: "PUT", jar: A.jar, body: { sources: null } });
+    assert.equal((await tool("get_home", {})).automatic, true);
+    // un altro utente non vede i Task di A
+    const G = await guestLogin(`home-${stamp}@example.com`, `Home ${stamp}`);
+    const other = await call("/api/home", { jar: G.jar });
+    assert.ok(!other.data.sources.some((x) => x.id === taskA.id || x.id === taskB.id));
+
+    // vista collegata in una pagina: per id o per titolo, vista per nome
+    await tool("set_database_views", { database_id: taskA.id, views: [{ id: "va", name: "Aperti", type: "table", filters: [{ col: "Stato", op: "is_not", value: "Fatto" }] }] });
+    const reg = await tool("create_database", { workspace_id: wsA.id, title: `Registro collegato ${stamp}`, schema: [] });
+    const pg = await tool("create_page", {
+      workspace_id: wsA.id, title: `Home ws ${stamp}`,
+      markdown_content: [`<database id="${taskA.id}" view="Aperti">Task</database>`, `<database>Registro collegato ${stamp}</database>`, `<database>Nessuno ${stamp}</database>`].join("\n"),
+    });
+    assert.ok(pg.warnings?.some((w) => w.includes(`Nessuno ${stamp}`)), JSON.stringify(pg.warnings));
+    const read = await tool("get_page", { page_id: pg.id });
+    assert.ok(read.markdown.includes(`<database id="${taskA.id}" view="va">Task</database>`), read.markdown);
+    assert.ok(read.markdown.includes(`<database id="${reg.id}">Registro collegato ${stamp}</database>`), read.markdown);
+    const raw = (await call(`/api/pages/${pg.id}`, { jar: A.jar })).data.content;
+    assert.equal(raw[0].type, "dbView");
+    assert.equal(raw[2].type, "paragraph", "database inesistente lasciato come testo");
   });
 
   await t.test("Markdown: collegamenti tra pagine, blocchi speciali, riscrittura senza perdite", async () => {
