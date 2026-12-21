@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useState } from "react";
 import {
   Dialog,
   DialogContent,
@@ -123,7 +123,31 @@ export function InputDialog({
   );
 }
 
-/** Conferma per le azioni distruttive: sostituisce i confirm nativi. */
+/* Ultima posizione di click/tocco: serve a far comparire le conferme vicino al cursore. */
+let lastPoint: { x: number; y: number } | null = null;
+let trackerInstalled = false;
+function installPointTracker() {
+  if (trackerInstalled || typeof window === "undefined") return;
+  trackerInstalled = true;
+  window.addEventListener(
+    "click",
+    (e) => {
+      if (e.detail === 0) {
+        // attivazione da tastiera: ancora all'elemento che ha scatenato l'azione
+        const r = (e.target as HTMLElement | null)?.getBoundingClientRect?.();
+        lastPoint = r ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : null;
+      } else lastPoint = { x: e.clientX, y: e.clientY };
+    },
+    true,
+  );
+}
+if (typeof window !== "undefined") installPointTracker();
+
+const NARROW_VIEWPORT = 640;
+const EDGE = 8;
+const GAP = 14;
+
+/** Conferma per le azioni distruttive: sostituisce i confirm nativi. Compare vicino al cursore. */
 export function ConfirmDialog({
   open,
   title,
@@ -139,9 +163,44 @@ export function ConfirmDialog({
   onClose: () => void;
   onConfirm: () => void;
 }) {
+  const [node, setNode] = useState<HTMLDivElement | null>(null);
+  const [anchor, setAnchor] = useState<{ x: number; y: number } | null>(null);
+  const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
+  const ref = useCallback((n: HTMLDivElement | null) => setNode(n), []);
+
+  useEffect(() => {
+    if (open) setAnchor(lastPoint && window.innerWidth >= NARROW_VIEWPORT ? { ...lastPoint } : null);
+    else {
+      setAnchor(null);
+      setPos(null);
+    }
+  }, [open]);
+
+  useLayoutEffect(() => {
+    if (!node || !anchor) return;
+    const w = node.offsetWidth;
+    const h = node.offsetHeight;
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const left = Math.min(Math.max(anchor.x - w / 2, EDGE), Math.max(EDGE, vw - w - EDGE));
+    let top = anchor.y - h - GAP; // preferisce sopra il cursore
+    if (top < EDGE) top = anchor.y + GAP; // altrimenti sotto
+    top = Math.min(Math.max(top, EDGE), Math.max(EDGE, vh - h - EDGE));
+    setPos({ left, top });
+  }, [node, anchor]);
+
+  const placed = anchor && pos;
   return (
     <AlertDialog open={open} onOpenChange={(o) => !o && onClose()}>
-      <AlertDialogContent>
+      <AlertDialogContent
+        ref={ref}
+        data-anchored={placed ? "true" : undefined}
+        style={
+          anchor
+            ? { transform: "none", translate: "none", left: pos?.left ?? 0, top: pos?.top ?? 0, visibility: pos ? "visible" : "hidden" }
+            : undefined
+        }
+      >
         <AlertDialogHeader>
           <AlertDialogTitle>{title}</AlertDialogTitle>
           <AlertDialogDescription>{body}</AlertDialogDescription>
