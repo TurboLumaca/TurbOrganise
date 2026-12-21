@@ -31,7 +31,7 @@ import { GalleryView, ListView } from "./db/CardViews";
 import { FilterBar, FilterSortPopovers, ToolbarRight, type PopState } from "./db/DbToolbar";
 import ViewTabs, { newViewId, VIEW_TYPES } from "./db/ViewTabs";
 import {
-  computeCalc, filtersPatch, GROUPABLE, groupRows, matchFilter, newId, opsFor, sortsPatch, TITLE, viewFilters, viewSorts,
+  computeCalc, filterDefaults, filtersPatch, GROUPABLE, groupRows, matchFilter, newId, opsFor, sortsPatch, TITLE, viewFilters, viewSorts,
   type CalcOp, type DbFilter, type DbSort, type DbViewDef, type OpenMode, type ViewType,
 } from "./db/viewModel";
 import { displayValue, rawValue, TYPE_LABEL, type PropContext } from "./db/props";
@@ -182,13 +182,15 @@ export default function DatabaseView({
   };
 
   const addRow = async (preset?: Record<string, unknown>) => {
+    // i filtri attivi danno i valori di partenza; il preset (gruppo, data del calendario) ha la precedenza
+    const initial = { ...filterDefaults(filters, columns), ...(preset || {}) };
     const r = await api<{ id: string }>("/api/pages", {
       method: "POST",
       body: JSON.stringify({
         workspace_id: page.workspaceId,
         parent_id: page.id,
         title: "Nuova riga",
-        ...(preset ? { properties: toIds(preset, columns) } : {}),
+        ...(Object.keys(initial).length ? { properties: toIds(initial, columns) } : {}),
       }),
     });
     await loadRows();
@@ -675,7 +677,7 @@ export default function DatabaseView({
                     showDot={groupColumn.type === "status"}
                     onOpenRow={openRow}
                     renderProps={cardProps}
-                    onAdd={page.canWrite ? () => void addRow(g.value === null ? undefined : { [groupColumn.name]: g.value }) : undefined}
+                    onAdd={page.canWrite ? () => void addRow({ [groupColumn.name]: g.value }) : undefined}
                   />
                 ))}
               </div>

@@ -170,6 +170,34 @@ export function matchFilter(f: DbFilter, col: DbColumn | undefined, row: RowT, c
   }
 }
 
+/**
+ * Valori che una nuova riga creata dalla vista eredita dai suoi filtri, come in Notion.
+ * Solo gli operatori che dicono un valore preciso: uguale/è, contiene per multi-select, spuntato/non spuntato.
+ * Gli operatori negativi, di intervallo o di testo libero non si deducono. Il primo filtro per colonna vince.
+ */
+export function filterDefaults(filters: DbFilter[], columns: DbColumn[]): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const f of filters) {
+    const col = columns.find((c) => c.name === f.col);
+    if (!col || col.name === TITLE || col.name in out) continue;
+    const v = f.value.trim();
+    const t = col.type;
+    if (t === "checkbox") {
+      if (f.op === "checked") out[col.name] = true;
+      else if (f.op === "unchecked") out[col.name] = false;
+      continue;
+    }
+    if (f.op !== "is" && !(f.op === "contains" && t === "multiselect")) continue;
+    if (!v) continue;
+    if (t === "multiselect") out[col.name] = [v];
+    else if (t === "number") {
+      const n = Number(v);
+      if (Number.isFinite(n)) out[col.name] = n;
+    } else if (["select", "status", "user", "text", "url", "email", "phone", "date"].includes(t)) out[col.name] = v;
+  }
+  return out;
+}
+
 export const CALC_LABEL: Record<CalcOp, string> = {
   count: "Conta tutto",
   count_values: "Conta valori",
