@@ -16,6 +16,24 @@ import { COLUMN_TYPES } from "./schema-ops";
 export type { McpUser };
 
 
+const COVER = {
+  type: ["string", "null"],
+  description: "Copertina: URL https di un'immagine, un file caricato (/api/files/…) o un gradiente grad:0…grad:5; null la toglie",
+} as const;
+
+/** Copertina in ingresso dall'MCP: URL immagine, file caricato o gradiente predefinito. */
+function coverValue(v: unknown): string | null {
+  if (v === null || v === "") return null;
+  const s = String(v).trim();
+  if (/^grad:[0-5]$/.test(s)) return s;
+  if (s.startsWith("/api/files/") && s.length < 300) return s;
+  try {
+    const u = new URL(s);
+    if (u.protocol === "https:" && s.length <= 2000) return s;
+  } catch {}
+  throw new Error("cover non valida: usa un URL https, /api/files/… o grad:0…grad:5");
+}
+
 const BASE_DEFS = [
   {
     name: "list_workspaces",
@@ -60,6 +78,7 @@ const BASE_DEFS = [
         visibility: { type: "string", enum: ["PRIVATE", "RESTRICTED", "WORKSPACE"] },
         properties: { type: "object", description: "Valori delle colonne se il padre è un database (chiave = nome colonna). date: AAAA-MM-GG o AAAA-MM-GGTHH:MM; user: nome, email o \"me\"; relation: elenco di id o titoli delle righe collegate." },
         icon: { type: "string", description: "Emoji come icona" },
+        cover: COVER,
         children: {
           type: "array",
           description: "Sottopagine da creare",
@@ -89,6 +108,7 @@ const BASE_DEFS = [
         page_id: ID,
         title: { type: "string" },
         icon: { type: "string" },
+        cover: COVER,
         markdown_content: { type: "string", description: "Nuovo contenuto completo in Markdown" },
         properties: { type: "object", description: "Proprietà da impostare (chiave = nome colonna)" },
         expected_version: { type: "integer", description: "Versione attesa (blocco ottimistico, facoltativo)" },
@@ -236,6 +256,7 @@ async function create_page(args: Args, user: McpUser, baseUrl: string): Promise<
   const { parent_id, title, markdown_content, visibility, properties, icon, children } = args;
   if (visibility !== undefined && !["PRIVATE", "RESTRICTED", "WORKSPACE"].includes(visibility)) throw new Error("visibility non valida");
   const ctx = { workspaceId: ws.id, userId: user.id };
+  const cover = args.cover !== undefined ? coverValue(args.cover) : undefined;
   const row = await rowInput(parent_id, properties || {}, ctx);
   const main = await mdToBlocks(markdown_content || "", ctx);
   const warnings = [...main.warnings];
@@ -258,6 +279,7 @@ async function create_page(args: Args, user: McpUser, baseUrl: string): Promise<
     if (e instanceof HttpError) throw new Error(e.message);
     throw e;
   }
+  if (cover) await prisma.page.update({ where: { id: page.id }, data: { coverUrl: cover } });
   if (row) {
     if (row.assigneeId) await prisma.page.update({ where: { id: page.id }, data: { assigneeId: row.assigneeId } });
     await syncTwoWay(page.id, null, page.properties);
@@ -294,6 +316,7 @@ async function writePage(name: "append_content" | "update_page", args: Args, use
   let warnings: string[] = [];
   if (args.title !== undefined) data.title = String(args.title);
   if (args.icon !== undefined) data.icon = args.icon || null;
+  if (args.cover !== undefined) data.coverUrl = coverValue(args.cover);
   if (name === "append_content") {
     if (typeof args.markdown_content !== "string") throw new Error("markdown_content richiesto");
     const r = await mdToBlocks(args.markdown_content, ctx);

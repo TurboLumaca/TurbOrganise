@@ -42,7 +42,7 @@ try {
   };
 
   const ws1 = (await tool("list_workspaces", {}))[0];
-  const ws2 = await api("/api/workspaces", { method: "POST", body: JSON.stringify({ name: "Casa" }) });
+  const ws2 = await api("/api/workspaces", { method: "POST", body: JSON.stringify({ name: "Casa", withTasks: false }) });
   const schema = [
     { name: "Stato", type: "status", options: [{ label: "Da fare", group: "todo" }, { label: "In corso", group: "in_progress" }, { label: "Fatto", group: "done" }] },
     { name: "Sezione", type: "select", options: ["Lavoro", "Studio"] },

@@ -10,6 +10,8 @@ import { markdownToBlocks, blocksToMarkdown } from "./markdown";
 import { mdToBlocks } from "./page-links";
 import { columnInfo, normalizeOptions, normalizeViews, queryDatabase } from "./db-rows";
 import { makeTwoWay } from "./relations";
+import { createWorkspace, moveToWorkspace, renameWorkspace } from "./workspaces";
+import { createInvitation, listMembers, removeMember, revokeInvitation, setMemberRole } from "./members";
 import { DEFAULT_HOME_VIEWS, homeSources, mergeColumns, queryHome, readHomeConfig, saveHomeConfig } from "./home";
 import { ID, WS, parseJson, resolveWorkspace, pageUrl, type Args, type Col, type McpUser } from "./mcp-util";
 
@@ -141,6 +143,12 @@ const purge_page: Handler = async (a, u) => {
 // ---------- spostare e riordinare ----------
 const move_page: Handler = async (a, u) => {
   const page = await writablePage(a.page_id, u);
+  // in un altro workspace: tutto il sottoalbero cambia workspace
+  if (a.workspace_id && String(a.workspace_id) !== page.workspaceId) {
+    const ws = await resolveWorkspace(String(a.workspace_id), u.id);
+    const r = await moveToWorkspace(page.id, ws.id, a.parent_id ? String(a.parent_id) : null, u);
+    return { ok: true, workspace_id: ws.id, parent_id: a.parent_id || null, pages_moved: r.moved, ...(r.warnings.length ? { warnings: r.warnings } : {}) };
+  }
   const parentId: string | null = a.parent_id === undefined ? page.parentId : a.parent_id ? String(a.parent_id) : null;
   const siblings = (await prisma.page.findMany({
     where: { workspaceId: page.workspaceId, parentId, isArchived: false, id: { not: page.id } },
@@ -243,6 +251,64 @@ const delete_comment: Handler = async (a, u) => {
   if (!c || c.pageId !== page.id) throw new Error("Commento non trovato");
   if (c.userId !== u.id) throw new Error("Puoi eliminare solo i tuoi commenti");
   await prisma.comment.deleteMany({ where: { OR: [{ id: c.id }, { parentId: c.id }] } });
+  return { ok: true };
+};
+
+const update_comment: Handler = async (a, u) => {
+  const page = await readablePage(a.page_id, u);
+  const c = await prisma.comment.findUnique({ where: { id: String(a.comment_id) } });
+  if (!c || c.pageId !== page.id) throw new Error("Commento non trovato");
+  if (c.userId !== u.id) throw new Error("Puoi modificare solo i tuoi commenti");
+  const body = String(a.body ?? "");
+  if (!body.trim()) throw new Error("Commento vuoto");
+  if (body.length > 10000) throw new Error("Commento troppo lungo");
+  const up = await prisma.comment.update({ where: { id: c.id }, data: { body } });
+  return { id: up.id, body: up.body };
+};
+
+// ---------- workspace, membri e inviti ----------
+const create_workspace: Handler = async (a, u) => {
+  const ws = await createWorkspace(u, String(a.name ?? ""), { withTasks: a.with_tasks !== false });
+  return { id: ws.id, name: ws.name, slug: ws.slug, role: ws.role, task_database_id: ws.taskDatabaseId };
+};
+
+const update_workspace: Handler = async (a, u) => {
+  const ws = await resolveWorkspace(a.workspace_id, u.id);
+  return renameWorkspace(ws.id, u, String(a.name ?? ""));
+};
+
+const list_members: Handler = async (a, u) => {
+  const ws = await resolveWorkspace(a.workspace_id, u.id);
+  const r = await listMembers(ws.id, u.id);
+  return {
+    my_role: r.myRole,
+    max_members: r.maxMembers,
+    members: r.members.map((m) => ({ id: m.id, name: m.name, email: m.email, role: m.role })),
+    invitations: r.invitations.map((i) => ({ id: i.id, email: i.email, role: i.role, expires_at: i.expiresAt })),
+  };
+};
+
+const invite_member: Handler = async (a, u, base) => {
+  const ws = await resolveWorkspace(a.workspace_id, u.id);
+  const r = await createInvitation(ws.id, u, { email: String(a.email ?? ""), role: a.role }, base || process.env.APP_URL || "");
+  return { id: r.id, email: r.email, role: r.role, expires_at: r.expiresAt, url: r.url, email_sent: r.emailSent, ...(r.emailError ? { email_error: r.emailError } : {}) };
+};
+
+const update_member_role: Handler = async (a, u) => {
+  const ws = await resolveWorkspace(a.workspace_id, u.id);
+  await setMemberRole(ws.id, u.id, String(a.user_id ?? ""), a.role);
+  return { ok: true };
+};
+
+const remove_member: Handler = async (a, u) => {
+  const ws = await resolveWorkspace(a.workspace_id, u.id);
+  await removeMember(ws.id, u.id, String(a.user_id ?? ""));
+  return { ok: true };
+};
+
+const revoke_invitation: Handler = async (a, u) => {
+  const ws = await resolveWorkspace(a.workspace_id, u.id);
+  await revokeInvitation(ws.id, u.id, String(a.invitation_id ?? ""));
   return { ok: true };
 };
 
@@ -381,7 +447,8 @@ export const EXTRA_HANDLERS: Record<string, Handler> = {
   move_page, reorder_pages,
   get_database_views, set_database_views, query_database,
   get_home, set_home, query_home,
-  list_comments, add_comment, resolve_comment, delete_comment,
+  list_comments, add_comment, resolve_comment, delete_comment, update_comment,
+  create_workspace, update_workspace, list_members, invite_member, update_member_role, remove_member, revoke_invitation,
   list_versions, get_version, restore_version,
   get_permissions, share_page, unshare_page, set_visibility, set_public_link, get_backlinks,
   create_synced_block, get_synced_block, update_synced_block,
@@ -454,10 +521,10 @@ export const EXTRA_DEFS = [
   },
   {
     name: "move_page",
-    description: "Sposta una pagina sotto un altro genitore (parent_id; null = radice) e/o nella posizione voluta (before_id = la mette prima di quella sorella; senza before_id va in fondo). Senza parent_id resta nello stesso genitore.",
+    description: "Sposta una pagina sotto un altro genitore (parent_id; null = radice) e/o nella posizione voluta (before_id = la mette prima di quella sorella; senza before_id va in fondo). Senza parent_id resta nello stesso genitore. Con workspace_id di un altro workspace sposta la pagina con tutte le sottopagine (e le righe, se è un database) in quel workspace, sotto parent_id o alla radice; avvisa se restano relazioni verso il vecchio workspace.",
     inputSchema: {
       type: "object",
-      properties: { page_id: PAGE, parent_id: { type: ["string", "null"] }, before_id: { type: "string" } },
+      properties: { page_id: PAGE, parent_id: { type: ["string", "null"] }, before_id: { type: "string" }, workspace_id: { type: "string", description: "Workspace di destinazione (solo per spostare in un altro workspace)" } },
       required: ["page_id"],
     },
   },
@@ -550,6 +617,46 @@ export const EXTRA_DEFS = [
       properties: { page_id: PAGE, body: { type: "string" }, parent_id: { type: "string" }, block_id: { type: "string" }, quote: { type: "string" } },
       required: ["page_id", "body"],
     },
+  },
+  {
+    name: "update_comment",
+    description: "Modifica il testo di un tuo commento.",
+    inputSchema: { type: "object", properties: { page_id: PAGE, comment_id: ID, body: { type: "string" } }, required: ["page_id", "comment_id", "body"] },
+  },
+  {
+    name: "create_workspace",
+    description: "Crea un nuovo workspace di cui sei proprietario. Nasce con il database «Task» (Stato, Priorità, Scadenza, Sezione, Assignee, Pianificato, Questa settimana?, Sotto-task ↔ Task padre) e le viste Tabella, Board e Calendario; with_tasks:false lo crea vuoto.",
+    inputSchema: { type: "object", properties: { name: { type: "string" }, with_tasks: { type: "boolean" } }, required: ["name"] },
+  },
+  {
+    name: "update_workspace",
+    description: "Rinomina un workspace (proprietario o admin).",
+    inputSchema: { type: "object", properties: { workspace_id: ID, name: { type: "string" } }, required: ["workspace_id", "name"] },
+  },
+  {
+    name: "list_members",
+    description: "Membri del workspace con ruolo (OWNER, ADMIN, EDITOR, VIEWER) e, se sei proprietario o admin, gli inviti in attesa. Gli id servono per le colonne Utente e per le menzioni.",
+    inputSchema: { type: "object", properties: { workspace_id: WS } },
+  },
+  {
+    name: "invite_member",
+    description: "Invita una persona per email nel workspace (proprietario/admin) con ruolo ADMIN, EDITOR (predefinito) o VIEWER. Restituisce il link d'invito (valido 7 giorni) e se l'email è partita. Rende visibili le pagine del workspace a un'altra persona: chiedi conferma all'utente prima.",
+    inputSchema: { type: "object", properties: { workspace_id: WS, email: { type: "string" }, role: { type: "string", enum: ["ADMIN", "EDITOR", "VIEWER"] } }, required: ["email"] },
+  },
+  {
+    name: "update_member_role",
+    description: "Cambia il ruolo di un membro (ADMIN, EDITOR, VIEWER). Solo proprietario e admin.",
+    inputSchema: { type: "object", properties: { workspace_id: WS, user_id: ID, role: { type: "string", enum: ["ADMIN", "EDITOR", "VIEWER"] } }, required: ["user_id", "role"] },
+  },
+  {
+    name: "remove_member",
+    description: "Toglie un membro dal workspace (o te stesso, per uscire). Toglie anche le sue condivisioni sulle pagine del workspace. Chiedi conferma all'utente prima.",
+    inputSchema: { type: "object", properties: { workspace_id: WS, user_id: ID }, required: ["user_id"] },
+  },
+  {
+    name: "revoke_invitation",
+    description: "Revoca un invito in attesa (id da list_members).",
+    inputSchema: { type: "object", properties: { workspace_id: WS, invitation_id: ID }, required: ["invitation_id"] },
   },
   {
     name: "resolve_comment",
