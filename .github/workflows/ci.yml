@@ -29,6 +29,7 @@ jobs:
       - run: npx tsc --noEmit
       - run: npx eslint
       - run: npx tsx scripts/order-tests.mts
+      - run: npx tsx scripts/markdown-tests.mts
       - run: npx prisma migrate deploy
       - run: npx next build
       - name: Avvia l'app e lancia i test API
