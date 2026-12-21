@@ -17,9 +17,6 @@ interface Common {
   onAdd?: (preset?: Record<string, unknown>) => void;
 }
 
-/** Proprietà mostrate di default nella vista Lista (oltre al titolo). */
-export const LIST_DEFAULT_COLS = 5;
-
 const EMPTY_ALWAYS = ["formula", "created_time", "created_by", "last_edited", "id"];
 
 function isEmptyValue(c: DbColumn, v: unknown) {
@@ -38,7 +35,7 @@ function colWidth(c: DbColumn) {
   }
 }
 const colMin = (c: DbColumn) => (c.type === "date" ? 130 : Math.round(colWidth(c) * 0.6));
-const TITLE_MIN = 200;
+const TITLE_MIN = 260;
 
 /** Testo semplice del valore, usato come tooltip quando la cella viene troncata. */
 function tipOf(v: unknown): string | undefined {
@@ -56,7 +53,7 @@ export function ListView({
   const minWidth = TITLE_MIN + cols.reduce((n, c) => n + colMin(c), 0) + (cols.length + 1) * 12 + 12;
   const header = (
     <div className="db-list-head db-line" style={{ gridTemplateColumns: template }} data-testid="db-list-head">
-      <span className="db-list-cell">Nome</span>
+      <span className="db-list-cell db-list-title">Nome</span>
       {cols.map((c) => (
         <span key={c.id} className="db-list-cell" title={c.name} data-col={c.name}>{c.name}</span>
       ))}
@@ -82,7 +79,7 @@ export function ListView({
       <ListBlock {...p} template={template} />
     );
   return (
-    <div className="overflow-x-auto" data-testid="db-list">
+    <div className="db-list-scroll" data-testid="db-list">
       <div style={{ minWidth }}>
         {header}
         {body}
@@ -106,7 +103,7 @@ function ListBlock({ rows, columns, ctxFor, onOpen, onAdd, preset, template }: C
               data-testid="db-list-row"
               data-row-id={r.id}
             >
-              <span className="db-list-cell flex items-center gap-2" title={r.title || "Senza titolo"}>
+              <span className="db-list-cell db-list-title flex items-center gap-2" title={r.title || "Senza titolo"}>
                 <span className="shrink-0 text-[15px] leading-none text-app-text3">{r.icon || <FileText className="size-4" aria-hidden />}</span>
                 <span className="truncate font-medium">{r.title || "Senza titolo"}</span>
               </span>
