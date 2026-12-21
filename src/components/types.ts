@@ -37,9 +37,11 @@ export interface DbColumn {
   id: string;
   name: string;
   type: DbColumnType;
-  options?: { label: string; color: string }[];
+  options?: { label: string; color: string; group?: "todo" | "in_progress" | "done" }[];
   /** Relazione: id del database collegato */
   relationDbId?: string;
+  /** Relazione bidirezionale: id della colonna gemella nel database collegato */
+  pairColId?: string;
   /** Formula: espressione, es. prop("Prezzo") * prop("Quantità") */
   formula?: string;
   /** ID: prefisso facoltativo, es. "TASK" → TASK-12 */

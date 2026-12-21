@@ -593,12 +593,12 @@ test("MCP Server (JSON-RPC)", async (t) => {
     assert.equal(status, 401);
   });
 
-  await t.test("initialize + tools/list → 36 tools", async () => {
+  await t.test("initialize + tools/list → 37 tools", async () => {
     const init = await jsonrpc(bearer, "initialize", { protocolVersion: "2025-03-26", capabilities: {}, clientInfo: { name: "test", version: "0" } });
     assert.equal(init.status, 200);
     assert.equal(init.data.result.protocolVersion, "2025-03-26");
     const tools = await jsonrpc(bearer, "tools/list");
-    assert.equal(tools.data.result.tools.length, 36);
+    assert.equal(tools.data.result.tools.length, 37);
   });
 
   await t.test("create_page con markdown + children ricorsivi", async () => {
@@ -826,6 +826,86 @@ test("MCP: schema, cestino, spostamenti, viste, commenti, versioni, condivisione
     assert.equal(await dl.text(), "ciao");
     assert.ok((await tool("get_page", { page_id: b })).markdown.includes(f.url), "link al file in pagina");
     assert.ok((await tool("upload_file", { page_id: b, name: "x", data_base64: Buffer.alloc(4 * 1024 * 1024 + 1).toString("base64") })).error, "oltre 4 MB rifiutato");
+  });
+
+  await t.test("Database come Notion: colori, gruppi, relazioni bidirezionali, formule, utenti, query", async () => {
+    const db = await tool("create_database", {
+      workspace_id: wsA.id, title: `Task ${stamp}`,
+      schema: [
+        { name: "Stato", type: "status", options: [{ label: "To do", color: "red", group: "todo" }, { label: "In progress", color: "blue", group: "in_progress" }, { label: "Done", color: "#00aa00", group: "done" }] },
+        { name: "Priorità", type: "select", options: ["Alta", "Bassa"] },
+        { name: "Carico", type: "number" }, { name: "Serie", type: "number" },
+        { name: "Volume", type: "formula", formula: 'prop("Carico") * prop("Serie")' },
+        { name: "Chi", type: "user" },
+      ],
+    });
+    assert.ok(!db.error, db.error);
+    const stato = db.columns.find((c) => c.name === "Stato");
+    assert.deepEqual(stato.options.map((o) => [o.label, o.color, o.group]), [["To do", "#d44c47", "todo"], ["In progress", "#337ea9", "in_progress"], ["Done", "#00aa00", "done"]]);
+    assert.ok((await tool("create_database", { workspace_id: wsA.id, title: "x", schema: [{ name: "S", type: "select", options: [{ label: "A", color: "verdolino" }] }] })).error, "colore non valido rifiutato");
+
+    // relazione bidirezionale sullo stesso database: Sotto-task ↔ Task padre
+    const add = await tool("add_column", { database_id: db.id, name: "Sotto-task", type: "relation", relation_database_id: db.id, two_way: true, reverse_name: "Task padre" });
+    assert.equal(add.column.two_way, true);
+    assert.equal(add.reverse_column.name, "Task padre");
+    const padre = (await tool("create_page", { parent_id: db.id, title: "Padre", properties: { Stato: "In progress", Carico: 40, Serie: 3, Chi: "me", "Priorità": "Alta" } })).id;
+    const figlio = (await tool("create_page", { parent_id: db.id, title: "Figlio", properties: { Stato: "To do", "Priorità": "Bassa" } })).id;
+    await tool("update_page", { page_id: padre, properties: { "Sotto-task": ["Figlio"] } }); // anche per titolo
+    let f = await tool("get_page", { page_id: figlio });
+    assert.deepEqual(f.properties["Task padre"], [{ id: padre, title: "Padre" }], "la colonna inversa si aggiorna da sola");
+    // dall'altra parte, via REST (come fa l'interfaccia)
+    const altro = (await tool("create_page", { parent_id: db.id, title: "Altro" })).id;
+    const cols = (await call(`/api/pages/${db.id}`, { jar: A.jar })).data.databaseSchema;
+    const padreCol = cols.find((c) => c.name === "Task padre").id;
+    await call(`/api/pages/${altro}`, { method: "PATCH", jar: A.jar, body: { propertiesPatch: { [padreCol]: [padre] } } });
+    let p = await tool("get_page", { page_id: padre });
+    assert.deepEqual(p.properties["Sotto-task"].map((x) => x.title).sort(), ["Altro", "Figlio"]);
+    await tool("update_page", { page_id: padre, properties: { "Sotto-task": [altro] } });
+    f = await tool("get_page", { page_id: figlio });
+    assert.ok(!f.properties["Task padre"], "togliendo il collegamento sparisce anche dall'altra parte");
+
+    // formula calcolata, utente risolto, ID
+    assert.equal(p.properties.Volume, 120, "valore della formula");
+    assert.equal(p.properties.Chi, (await me(A.jar)).name, "«me» diventa il nome del membro");
+    assert.ok((await tool("update_page", { page_id: padre, properties: { Chi: "sconosciuto@example.com" } })).error, "utente fuori dal workspace rifiutato");
+    assert.ok((await tool("update_page", { page_id: padre, properties: { Volume: 3 } })).error, "formula non impostabile");
+
+    // query con filtri, ordinamenti e viste
+    let q = await tool("query_database", { database_id: db.id, filters: [{ column: "Stato", op: "is_not", value: "Done" }], sorts: [{ column: "Titolo", dir: "desc" }] });
+    assert.deepEqual(q.rows.map((r) => r.title), ["Padre", "Figlio", "Altro"]);
+    q = await tool("query_database", { database_id: db.id, filters: [{ column: "Carico", op: "gt", value: 10 }] });
+    assert.deepEqual(q.rows.map((r) => r.title), ["Padre"]);
+    assert.equal(q.rows[0].properties.Volume, 120);
+    q = await tool("query_database", { database_id: db.id, limit: 2 });
+    assert.equal(q.total, 3);
+    assert.equal(q.has_more, true);
+    assert.ok((await tool("query_database", { database_id: db.id, filters: [{ column: "Nope", op: "is", value: "x" }] })).error, "colonna sconosciuta");
+    assert.ok((await tool("query_database", { database_id: db.id, filters: [{ column: "Carico", op: "contains", value: "x" }] })).error, "operatore non valido per il tipo");
+    await tool("set_database_views", { database_id: db.id, views: [{ id: "v1", name: "Alta", type: "board", groupBy: "Stato", filters: [{ col: "Priorità", op: "is", value: "Alta" }] }] });
+    q = await tool("query_database", { database_id: db.id, view: "Alta" });
+    assert.deepEqual(q.rows.map((r) => r.title), ["Padre"]);
+    assert.ok((await tool("set_database_views", { database_id: db.id, views: [{ id: "v1", name: "X", type: "table", filters: [{ col: "Nope", op: "is", value: "x" }] }] })).error, "vista con colonna sconosciuta rifiutata");
+
+    // relazione tra due database resa bidirezionale dopo: i collegamenti esistenti si copiano
+    const es = await tool("create_database", { workspace_id: wsA.id, title: `Esercizi ${stamp}`, schema: [] });
+    const reg = await tool("create_database", { workspace_id: wsA.id, title: `Registro ${stamp}`, schema: [{ name: "Esercizio", type: "relation", relation_database_id: es.id }] });
+    const panca = (await tool("create_page", { parent_id: es.id, title: "Panca" })).id;
+    const s1 = (await tool("create_page", { parent_id: reg.id, title: "S1", properties: { Esercizio: [panca] } })).id;
+    const up = await tool("update_column", { database_id: reg.id, column: "Esercizio", two_way: true, reverse_name: "Registro" });
+    assert.equal(up.reverse_column.database_id, es.id);
+    assert.deepEqual((await tool("get_page", { page_id: panca })).properties.Registro, [{ id: s1, title: "S1" }]);
+    // dall'interfaccia: POST /api/pages/:id/schema rende bidirezionale una relazione
+    const libri = await tool("create_database", { workspace_id: wsA.id, title: `Libri ${stamp}`, schema: [] });
+    const note = await tool("create_database", { workspace_id: wsA.id, title: `Note ${stamp}`, schema: [{ name: "Libro", type: "relation", relation_database_id: libri.id }] });
+    const libroCol = (await call(`/api/pages/${note.id}`, { jar: A.jar })).data.databaseSchema.find((c) => c.name === "Libro").id;
+    const tw = await call(`/api/pages/${note.id}/schema`, { method: "POST", jar: A.jar, body: { columnId: libroCol, reverseName: "Note" } });
+    assert.equal(tw.status, 200);
+    assert.equal(tw.data.twin.name, "Note");
+    assert.equal((await call(`/api/pages/${note.id}/schema`, { method: "POST", jar: A.jar, body: { columnId: libroCol, reverseName: "Ancora" } })).status, 409, "già bidirezionale");
+    // eliminando una colonna, la gemella resta a senso unico
+    await tool("delete_column", { database_id: reg.id, column: "Esercizio" });
+    const esCols = (await tool("get_page", { page_id: es.id })).columns;
+    assert.ok(esCols.some((c) => c.name === "Registro" && !c.two_way));
   });
 
   await t.test("Markdown: collegamenti tra pagine, blocchi speciali, riscrittura senza perdite", async () => {

@@ -6,7 +6,7 @@ export interface McpUser {
   email: string;
 }
 
-export type Col = { id: string; name: string; type: string; options?: { label: string; color: string }[] };
+export type { Col } from "./db-schema";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export type Args = Record<string, any>;

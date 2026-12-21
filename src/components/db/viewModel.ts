@@ -5,7 +5,7 @@
  * Le viste salvate prima (un filtro «contiene» e un ordinamento) si leggono ancora.
  */
 import type { DbColumn, DbColumnType } from "../types";
-import { displayValue, rawValue, type PropContext } from "./props";
+import { displayValue, rawValue, type PropContext } from "./values";
 import type { RowT } from "./rowTypes";
 
 export type ViewType = "table" | "board" | "list" | "gallery" | "calendar" | "timeline" | "chart";
@@ -290,4 +290,53 @@ export function tint(color: string | undefined, alpha = 0.18): string {
   if (!m) return "var(--app-hover)";
   const n = parseInt(m[1], 16);
   return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${alpha})`;
+}
+
+/**
+ * Righe mostrate da una vista: ricerca testuale, filtri (in AND) e ordinamenti multipli.
+ * Unica implementazione per l'interfaccia (DatabaseView) e per il server (MCP, Home).
+ */
+export function applyView(
+  rows: RowT[],
+  columns: DbColumn[],
+  opts: { query?: string; filters?: DbFilter[]; sorts?: DbSort[]; ctxFor: (r: RowT) => PropContext },
+): RowT[] {
+  const { ctxFor } = opts;
+  const textOf = (c: DbColumn, r: RowT) => displayValue(c, r, ctxFor(r));
+  const q = (opts.query || "").trim().toLowerCase();
+  let list = rows.filter((row) => {
+    if (!q) return true;
+    if (row.title.toLowerCase().includes(q)) return true;
+    return columns.some((col) => textOf(col, row).toLowerCase().includes(q));
+  });
+  for (const f of opts.filters || []) {
+    const col = f.col === TITLE ? undefined : columns.find((c) => c.name === f.col);
+    if (f.col !== TITLE && !col) continue;
+    list = list.filter((r) => matchFilter(f, col, r, ctxFor(r)));
+  }
+  const keys = (opts.sorts || [])
+    .map((s) => ({ s, col: columns.find((c) => c.name === s.name) }))
+    .filter(({ s, col }) => s.name === TITLE || col);
+  if (keys.length) {
+    const keyOf = (r: RowT, col: DbColumn | undefined): string | number => {
+      if (!col) return r.title;
+      const v = rawValue(col, r, ctxFor(r));
+      if (v instanceof Date) return v.getTime();
+      if (typeof v === "number") return v;
+      return textOf(col, r);
+    };
+    list = [...list].sort((a, b) => {
+      for (const { s, col } of keys) {
+        const av = keyOf(a, col);
+        const bv = keyOf(b, col);
+        // i valori vuoti vanno sempre in fondo, come in Notion
+        if (av === "" && bv !== "") return 1;
+        if (bv === "" && av !== "") return -1;
+        const n = typeof av === "number" && typeof bv === "number" ? av - bv : String(av).localeCompare(String(bv), "it", { numeric: true });
+        if (n !== 0) return s.dir === "asc" ? n : -n;
+      }
+      return 0;
+    });
+  }
+  return list;
 }

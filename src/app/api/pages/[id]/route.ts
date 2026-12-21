@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { syncTwoWay } from "@/lib/relations";
 import { z } from "zod";
 import { bodyOf, route } from "@/lib/http";
 import { randomBytes } from "node:crypto";
@@ -158,6 +159,8 @@ export const PATCH = route(async (req: NextRequest, ctx: Ctx) => {
     }
     throw e;
   }
+  // relazioni bidirezionali: le righe collegate aggiornano la colonna gemella
+  if (properties !== undefined || propsPatch) await syncTwoWay(id, page.properties, updated.properties);
   const contentChanged = content !== undefined || append !== null;
   const finalContent = content !== undefined ? JSON.stringify(content) : updated.content;
 

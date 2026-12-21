@@ -9,12 +9,12 @@ import { searchPages } from "./search";
 import { ID, WS, parseJson, resolveWorkspace, pageUrl, type Args, type Col, type McpUser } from "./mcp-util";
 import { EXTRA_DEFS, EXTRA_HANDLERS } from "./mcp-tools";
 import { mdToBlocks } from "./page-links";
+import { columnInfo, databaseRows, normalizeOptions, normalizeRowInput, prepareRows, rowValues } from "./db-rows";
+import { syncTwoWay } from "./relations";
+import { COLUMN_TYPES } from "./schema-ops";
 
 export type { McpUser };
 
-const COLUMN_TYPES = [
-  "text", "number", "select", "multiselect", "date", "checkbox", "status", "url", "email", "phone",
-];
 
 const BASE_DEFS = [
   {
@@ -43,7 +43,7 @@ const BASE_DEFS = [
   {
     name: "get_page",
     description:
-      "Legge una pagina in Markdown con le sue proprietà. Per un database restituisce anche le colonne e le righe (con i valori delle proprietà).",
+      "Legge una pagina in Markdown con le sue proprietà (anche formule, ID e relazioni con titolo). Per un database restituisce anche le colonne (con colori e gruppi delle opzioni) e tutte le righe; per cercare righe con filtri usa query_database.",
     inputSchema: { type: "object", properties: { page_id: ID }, required: ["page_id"] },
   },
   {
@@ -58,7 +58,7 @@ const BASE_DEFS = [
         title: { type: "string" },
         markdown_content: { type: "string", description: "Contenuto in Markdown (vedi la sintassi nelle istruzioni del server: [[Titolo]] per collegare pagine, <callout>, <details>, [TOC], elenchi annidati con 2 spazi…)" },
         visibility: { type: "string", enum: ["PRIVATE", "RESTRICTED", "WORKSPACE"] },
-        properties: { type: "object", description: "Valori delle colonne se il padre è un database" },
+        properties: { type: "object", description: "Valori delle colonne se il padre è un database (chiave = nome colonna). date: AAAA-MM-GG o AAAA-MM-GGTHH:MM; user: nome, email o \"me\"; relation: elenco di id o titoli delle righe collegate." },
         icon: { type: "string", description: "Emoji come icona" },
         children: {
           type: "array",
@@ -113,7 +113,14 @@ const BASE_DEFS = [
             properties: {
               name: { type: "string" },
               type: { type: "string", enum: COLUMN_TYPES },
-              options: { type: "array", items: { type: "string" }, description: "Opzioni per select/multiselect/status" },
+              options: {
+                type: "array",
+                description: "Per select/multiselect/status: etichette, oppure {label, color, group}. color: #rrggbb o gray, brown, orange, yellow, green, blue, purple, pink, red. group (solo status): todo, in_progress, done.",
+                items: { anyOf: [{ type: "string" }, { type: "object", properties: { label: { type: "string" }, color: { type: "string" }, group: { type: "string" } }, required: ["label"] }] },
+              },
+              formula: { type: "string", description: "Per formula" },
+              relation_database_id: { type: "string", description: "Per relation (per renderla bidirezionale usa poi update_column con two_way)" },
+              prefix: { type: "string", description: "Per id" },
             },
             required: ["name", "type"],
           },
@@ -126,28 +133,6 @@ const BASE_DEFS = [
 
 export const TOOL_DEFS = [...BASE_DEFS, ...EXTRA_DEFS];
 
-const COLORS = ["#6366f1", "#10b981", "#f59e0b", "#ef4444", "#0ea5e9", "#ec4899", "#8b5cf6", "#64748b"];
-
-/** Valida/normalizza i valori delle proprietà di una riga rispetto alle colonne del database. */
-function normalizeProps(cols: Col[], input: Record<string, unknown>): Record<string, unknown> {
-  const out: Record<string, unknown> = {};
-  for (const [k, v] of Object.entries(input)) {
-    const col = cols.find((c) => c.name === k);
-    if (!col) throw new Error(`Colonna sconosciuta «${k}». Colonne: ${cols.map((c) => c.name).join(", ") || "(nessuna)"}`);
-    if (["formula", "created_time", "created_by", "last_edited", "id"].includes(col.type)) {
-      throw new Error(`La colonna «${k}» è calcolata e non si può impostare`);
-    }
-    if (v === null) { out[col.id] = null; continue; }
-    if ((col.type === "select" || col.type === "status") && col.options && typeof v === "string" && !col.options.some((o) => o.label === v)) {
-      throw new Error(`Valore «${v}» non valido per «${k}». Opzioni: ${col.options.map((o) => o.label).join(", ")}`);
-    }
-    if (col.type === "multiselect" && !Array.isArray(v)) throw new Error(`«${k}» richiede un elenco di valori`);
-    if (col.type === "number" && typeof v !== "number") throw new Error(`«${k}» richiede un numero`);
-    if (col.type === "checkbox" && typeof v !== "boolean") throw new Error(`«${k}» richiede true/false`);
-    out[col.id] = v; // i valori sono salvati per id di colonna
-  }
-  return out;
-}
 
 function stripInternal(props: Record<string, unknown> | null) {
   if (!props) return {};
@@ -188,7 +173,7 @@ async function list_databases(args: Args, user: McpUser, baseUrl: string): Promi
     id: d.id,
     title: d.title,
     icon: d.icon,
-    columns: parseJson<Col[]>(d.databaseSchema, []).map((c) => ({ name: c.name, type: c.type, options: c.options?.map((o) => o.label) })),
+    columns: parseJson<Col[]>(d.databaseSchema, []).map(columnInfo),
     url: `${baseUrl}/w/${ws.slug}?p=${d.id}`,
   }));
 }
@@ -197,13 +182,27 @@ async function get_page(args: Args, user: McpUser, baseUrl: string): Promise<unk
   const page = await prisma.page.findUnique({ where: { id: String(args.page_id) } });
   if (!page || page.isArchived) throw new Error("Pagina non trovata");
   if (!(await canReadPage(page.id, user))) throw new Error("Accesso negato alla pagina");
-  const children = await visibleTo(
-    await prisma.page.findMany({ where: { parentId: page.id, isArchived: false }, orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }] }),
-    user.id
-  );
   const ownCols = page.isDatabase ? parseJson<Col[]>(page.databaseSchema, []) : [];
-  const parentPage = !page.isDatabase && page.parentId ? await prisma.page.findUnique({ where: { id: page.parentId }, select: { isDatabase: true, databaseSchema: true } }) : null;
+  const parentPage = !page.isDatabase && page.parentId
+    ? await prisma.page.findUnique({ where: { id: page.parentId }, select: { isDatabase: true, databaseSchema: true } })
+    : null;
   const parentCols = parentPage?.isDatabase ? parseJson<Col[]>(parentPage.databaseSchema, []) : [];
+  // proprietà della riga con i valori calcolati (formule, ID, relazioni con titolo)
+  let properties: Record<string, unknown> = toNamed(stripInternal(parseJson<Record<string, unknown> | null>(page.properties, null)), parentCols);
+  if (parentPage?.isDatabase) {
+    const full = await prisma.page.findUniqueOrThrow({
+      where: { id: page.id },
+      select: { id: true, parentId: true, title: true, icon: true, properties: true, createdAt: true, updatedAt: true, createdBy: true, visibility: true, creator: { select: { name: true } } },
+    });
+    const { rows, ctxFor, pages } = await prepareRows([full], parentCols, user.id);
+    properties = rowValues(rows[0], parentCols, ctxFor(rows[0]), pages);
+  }
+  const children = page.isDatabase
+    ? []
+    : await visibleTo(
+      await prisma.page.findMany({ where: { parentId: page.id, isArchived: false }, orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }] }),
+      user.id
+    );
   return {
     id: page.id,
     title: page.title,
@@ -214,14 +213,22 @@ async function get_page(args: Args, user: McpUser, baseUrl: string): Promise<unk
     visibility: page.visibility,
     version: page.version,
     url: await pageUrl(page, baseUrl),
-    properties: toNamed(stripInternal(parseJson<Record<string, unknown> | null>(page.properties, null)), parentCols),
+    ...(page.coverUrl ? { cover: page.coverUrl } : {}),
+    properties,
     markdown: blocksToMarkdown(parseJson(page.content, [])),
-    columns: page.isDatabase ? parseJson<Col[]>(page.databaseSchema, []).map((c) => ({ name: c.name, type: c.type, options: c.options?.map((o) => o.label) })) : undefined,
+    columns: page.isDatabase ? ownCols.map(columnInfo) : undefined,
     subpages: page.isDatabase ? undefined : children.map((c) => ({ id: c.id, title: c.title, is_database: c.isDatabase })),
-    rows: page.isDatabase
-      ? children.map((r) => ({ id: r.id, title: r.title, properties: toNamed(stripInternal(parseJson<Record<string, unknown> | null>(r.properties, null)), ownCols) }))
-      : undefined,
+    rows: page.isDatabase ? await databaseRows(page.id, ownCols, user.id) : undefined,
   };
+}
+
+/** Valori di una riga (per nome) → valori salvati (per id), se `parentId` è un database. */
+async function rowInput(parentId: string | null | undefined, input: unknown, ctx: { workspaceId: string; userId: string }) {
+  if (!parentId || input === undefined) return null;
+  if (typeof input !== "object" || input === null || Array.isArray(input)) throw new Error("properties deve essere un oggetto");
+  const parent = await prisma.page.findUnique({ where: { id: String(parentId) }, select: { isDatabase: true, databaseSchema: true } });
+  if (!parent?.isDatabase) return null;
+  return normalizeRowInput(parseJson<Col[]>(parent.databaseSchema, []), input as Record<string, unknown>, ctx);
 }
 
 async function create_page(args: Args, user: McpUser, baseUrl: string): Promise<unknown> {
@@ -229,6 +236,7 @@ async function create_page(args: Args, user: McpUser, baseUrl: string): Promise<
   const { parent_id, title, markdown_content, visibility, properties, icon, children } = args;
   if (visibility !== undefined && !["PRIVATE", "RESTRICTED", "WORKSPACE"].includes(visibility)) throw new Error("visibility non valida");
   const ctx = { workspaceId: ws.id, userId: user.id };
+  const row = await rowInput(parent_id, properties || {}, ctx);
   const main = await mdToBlocks(markdown_content || "", ctx);
   const warnings = [...main.warnings];
   let page;
@@ -242,14 +250,17 @@ async function create_page(args: Args, user: McpUser, baseUrl: string): Promise<
         icon,
         content: main.blocks,
         visibility,
-        properties: properties || {},
-        normalizeProps: (schema, input) => normalizeProps(schema as Col[], input),
+        properties: row ? row.props : properties || {},
       },
       user
     );
   } catch (e) {
     if (e instanceof HttpError) throw new Error(e.message);
     throw e;
+  }
+  if (row) {
+    if (row.assigneeId) await prisma.page.update({ where: { id: page.id }, data: { assigneeId: row.assigneeId } });
+    await syncTwoWay(page.id, null, page.properties);
   }
   let childCount = 0;
   if (Array.isArray(children)) {
@@ -295,12 +306,12 @@ async function writePage(name: "append_content" | "update_page", args: Args, use
   }
   if (args.properties !== undefined) {
     if (typeof args.properties !== "object" || !args.properties) throw new Error("properties deve essere un oggetto");
-    const parent = page.parentId ? await prisma.page.findUnique({ where: { id: page.parentId } }) : null;
-    const cols = parent?.isDatabase ? parseJson<Col[]>(parent.databaseSchema, []) : null;
-    const incoming = cols ? normalizeProps(cols, args.properties) : (args.properties as Record<string, unknown>);
+    const row = await rowInput(page.parentId, args.properties, ctx);
+    const incoming = row ? row.props : (args.properties as Record<string, unknown>);
     const merged = { ...parseJson<Record<string, unknown>>(page.properties, {}), ...incoming };
     for (const k of Object.keys(merged)) if (merged[k] === null) delete merged[k];
     data.properties = JSON.stringify(merged);
+    if (row && row.assigneeId !== undefined) data.assigneeId = row.assigneeId;
   }
   let updated;
   try {
@@ -311,6 +322,7 @@ async function writePage(name: "append_content" | "update_page", args: Args, use
     throw e;
   }
   if (typeof data.content === "string") await snapshotVersion(page.id, data.content, updated.properties, user.id);
+  if (data.properties !== undefined) await syncTwoWay(page.id, page.properties, updated.properties);
   return { id: updated.id, title: updated.title, version: updated.version, updated_at: updated.updatedAt, url: await pageUrl(updated, baseUrl), ...(warnings.length ? { warnings } : {}) };
 }
 
@@ -325,18 +337,26 @@ async function create_database(args: Args, user: McpUser, baseUrl: string): Prom
     if (!(await canWritePage(parent.id, user))) throw new Error("Accesso negato alla pagina padre");
   }
   const stamp = Date.now().toString(36);
-  const cols: Col[] = schema.map((c: any, i: number) => { // eslint-disable-line @typescript-eslint/no-explicit-any
-    if (!c?.name || !COLUMN_TYPES.includes(c.type)) throw new Error(`Colonna ${i + 1} non valida: tipi ammessi ${COLUMN_TYPES.join(", ")}`);
-    const needsOptions = ["select", "multiselect", "status"].includes(c.type);
-    return {
-      id: `col_${stamp}${i}`,
-      name: String(c.name),
-      type: c.type,
-      ...(needsOptions
-        ? { options: (Array.isArray(c.options) ? c.options : []).map((o: string, j: number) => ({ label: String(o), color: COLORS[j % COLORS.length] })) }
-        : {}),
-    };
-  });
+  const names = new Set<string>();
+  const cols: Col[] = [];
+  for (const [i, c] of (schema as Record<string, unknown>[]).entries()) {
+    const type = String(c?.type ?? "");
+    if (!c?.name || !COLUMN_TYPES.includes(type)) throw new Error(`Colonna ${i + 1} non valida: tipi ammessi ${COLUMN_TYPES.join(", ")}`);
+    const name = String(c.name).trim();
+    if (names.has(name.toLowerCase())) throw new Error(`Colonna «${name}» ripetuta`);
+    names.add(name.toLowerCase());
+    const col: Col = { id: `col_${stamp}${i}`, name, type };
+    if (["select", "multiselect", "status"].includes(type)) col.options = normalizeOptions(Array.isArray(c.options) ? c.options : [], type);
+    if (type === "formula") col.formula = String(c.formula ?? "");
+    if (type === "id" && c.prefix) col.prefix = String(c.prefix).toUpperCase();
+    if (type === "relation" && c.relation_database_id) {
+      const t = await prisma.page.findUnique({ where: { id: String(c.relation_database_id) }, select: { id: true, isDatabase: true, workspaceId: true } });
+      if (!t?.isDatabase || t.workspaceId !== ws.id) throw new Error(`Colonna «${name}»: relation_database_id non è un database di questo workspace`);
+      if (!(await canReadPage(t.id, user))) throw new Error(`Colonna «${name}»: accesso negato al database collegato`);
+      col.relationDbId = t.id;
+    }
+    cols.push(col);
+  }
   const db = await prisma.page.create({
     data: {
       workspaceId: ws.id,
@@ -350,7 +370,7 @@ async function create_database(args: Args, user: McpUser, baseUrl: string): Prom
       content: JSON.stringify([]),
     },
   });
-  return { id: db.id, title: db.title, columns: cols.map((c) => ({ name: c.name, type: c.type })), url: await pageUrl(db, baseUrl) };
+  return { id: db.id, title: db.title, columns: cols.map(columnInfo), url: await pageUrl(db, baseUrl) };
 }
 
 const HANDLERS: Record<string, (args: Args, user: McpUser, baseUrl: string) => Promise<unknown>> = {

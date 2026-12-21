@@ -3,12 +3,17 @@
  * Funzioni pure, usate da server (endpoint schema, MCP, hub) e client (traduzione id ↔ nome).
  */
 
+/** Gruppi delle opzioni di Stato, come in Notion: da fare, in corso, completato. */
+export type StatusGroup = "todo" | "in_progress" | "done";
+
 export type Col = {
   id: string;
   name: string;
   type: string;
-  options?: { label: string; color: string }[];
+  options?: { label: string; color: string; group?: StatusGroup }[];
   relationDbId?: string;
+  /** Relazione bidirezionale: id della colonna gemella nel database collegato */
+  pairColId?: string;
   formula?: string;
   prefix?: string;
 };

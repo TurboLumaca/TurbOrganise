@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { getCurrentUser } from "@/lib/auth";
 import { createPage, visibleTo } from "@/lib/pages";
+import { syncTwoWay } from "@/lib/relations";
 import { z } from "zod";
 import { bodyOf, route } from "@/lib/http";
 
@@ -78,5 +79,6 @@ export const POST = route(async (req: NextRequest) => {
     },
     user
   );
+  if (b.properties && b.parent_id) await syncTwoWay(page.id, null, page.properties);
   return NextResponse.json({ id: page.id, title: page.title, visibility: page.visibility });
 });

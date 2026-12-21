@@ -31,10 +31,10 @@ import { GalleryView, ListView } from "./db/CardViews";
 import { FilterBar, FilterSortPopovers, ToolbarRight, type PopState } from "./db/DbToolbar";
 import ViewTabs, { newViewId, VIEW_TYPES } from "./db/ViewTabs";
 import {
-  computeCalc, filterDefaults, filtersPatch, GROUPABLE, groupRows, matchFilter, newId, opsFor, sortsPatch, TITLE, viewFilters, viewSorts,
+  applyView, computeCalc, filterDefaults, filtersPatch, GROUPABLE, groupRows, newId, opsFor, sortsPatch, TITLE, viewFilters, viewSorts,
   type CalcOp, type DbFilter, type DbSort, type DbViewDef, type OpenMode, type ViewType,
 } from "./db/viewModel";
-import { displayValue, rawValue, TYPE_LABEL, type PropContext } from "./db/props";
+import { TYPE_LABEL, type PropContext } from "./db/props";
 
 // recharts (~200 KB gzip) si scarica solo quando si apre la vista Grafico
 const ChartView = dynamic(() => import("./db/ChartView"), {
@@ -298,7 +298,25 @@ export default function DatabaseView({
     if (type === "relation") extra.relationDbId = values.relationDbId || undefined;
     if (type === "formula") extra.formula = values.formula || "";
     if (type === "id" && values.prefix?.trim()) extra.prefix = values.prefix.trim().toUpperCase();
-    await saveSchema([...columns, { id: `col_${Date.now().toString(36)}`, name, type: type as DbColumn["type"], options, ...extra }]);
+    const id = `col_${Date.now().toString(36)}`;
+    await saveSchema([...columns, { id, name, type: type as DbColumn["type"], options, ...extra }]);
+    // relazione bidirezionale: il server crea la colonna gemella nel database collegato
+    const reverse = values.reverseName?.trim();
+    if (type === "relation" && extra.relationDbId && reverse) {
+      try {
+        const r = await api<{ column: DbColumn; twin: DbColumn; targetDbId: string }>(`/api/pages/${page.id}/schema`, {
+          method: "POST",
+          body: JSON.stringify({ columnId: id, reverseName: reverse }),
+        });
+        setColumns((cols) => {
+          const next = cols.map((c) => (c.id === id ? r.column : c));
+          return r.targetDbId === page.id ? [...next, r.twin] : next;
+        });
+        onRefresh();
+      } catch (e) {
+        setSchemaError((e as Error).message);
+      }
+    }
   };
 
   const submitRenameColumn = async (values: Record<string, string>) => {
@@ -309,7 +327,13 @@ export default function DatabaseView({
       .split(",")
       .map((s) => s.trim())
       .filter(Boolean);
-    const newOptions = opts.length ? opts.map((label, i) => ({ label, color: col.options?.[i]?.color || COLORS[i % COLORS.length] })) : col.options;
+    // colore e gruppo (Stato) restano: per etichetta, altrimenti per posizione
+    const newOptions = opts.length
+      ? opts.map((label, i) => {
+          const prev = col.options?.find((o) => o.label === label) || col.options?.[i];
+          return { label, color: prev?.color || COLORS[i % COLORS.length], ...(prev?.group ? { group: prev.group } : {}) };
+        })
+      : col.options;
     const extra: Partial<DbColumn> = {};
     if (col.type === "relation" && values.relationDbId !== undefined) extra.relationDbId = values.relationDbId || undefined;
     if (col.type === "formula" && values.formula !== undefined) extra.formula = values.formula;
@@ -357,47 +381,12 @@ export default function DatabaseView({
     return new Map(byCreation.map((r, i) => [r.id, i]));
   }, [rows]);
   const ctxFor = useCallback((r: RowT): PropContext => ({ ...propCtx, rowIndex: rowIndex.get(r.id) }), [propCtx, rowIndex]);
-  const textOf = useCallback((c: DbColumn, r: RowT) => displayValue(c, r, ctxFor(r)), [ctxFor]);
 
   // ------- Ricerca, filtri (in AND) e ordinamenti multipli -------
-  const shownRows = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    let list = rows.filter((row) => {
-      if (!q) return true;
-      if (row.title.toLowerCase().includes(q)) return true;
-      return columns.some((col) => textOf(col, row).toLowerCase().includes(q));
-    });
-    for (const f of filters) {
-      const col = f.col === TITLE ? undefined : columns.find((c) => c.name === f.col);
-      if (f.col !== TITLE && !col) continue;
-      list = list.filter((r) => matchFilter(f, col, r, ctxFor(r)));
-    }
-    const keys = sorts
-      .map((s) => ({ s, col: columns.find((c) => c.name === s.name) }))
-      .filter(({ s, col }) => s.name === TITLE || col);
-    if (keys.length) {
-      const keyOf = (r: RowT, col: DbColumn | undefined): string | number => {
-        if (!col) return r.title;
-        const v = rawValue(col, r, ctxFor(r));
-        if (v instanceof Date) return v.getTime();
-        if (typeof v === "number") return v;
-        return textOf(col, r);
-      };
-      list = [...list].sort((a, b) => {
-        for (const { s, col } of keys) {
-          const av = keyOf(a, col);
-          const bv = keyOf(b, col);
-          // i valori vuoti vanno sempre in fondo, come in Notion
-          if (av === "" && bv !== "") return 1;
-          if (bv === "" && av !== "") return -1;
-          const n = typeof av === "number" && typeof bv === "number" ? av - bv : String(av).localeCompare(String(bv), "it", { numeric: true });
-          if (n !== 0) return s.dir === "asc" ? n : -n;
-        }
-        return 0;
-      });
-    }
-    return list;
-  }, [rows, query, filters, sorts, columns, ctxFor, textOf]);
+  const shownRows = useMemo(
+    () => applyView(rows, columns, { query, filters, sorts, ctxFor }),
+    [rows, query, filters, sorts, columns, ctxFor]
+  );
 
   const shownRowsRef = useRef<RowT[]>([]);
   shownRowsRef.current = shownRows;
@@ -770,6 +759,13 @@ export default function DatabaseView({
             initial: "",
             options: [{ value: "", label: "—" }, ...allPages.filter((p) => p.isDatabase).map((p) => ({ value: p.id, label: p.title || "Senza titolo" }))],
             hint: "Solo per il tipo Relazione.",
+          },
+          {
+            key: "reverseName",
+            label: "Colonna inversa (bidirezionale)",
+            optional: true,
+            placeholder: "Es. Task padre",
+            hint: "Solo per Relazione: se la compili, nel database collegato compare questa colonna e si aggiorna da sola.",
           },
           {
             key: "formula",

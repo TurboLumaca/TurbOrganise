@@ -1,6 +1,8 @@
 import { randomBytes } from "node:crypto";
 import { prisma } from "./db";
 import { HttpError } from "./http";
+import { normalizeOptions } from "./db-rows";
+import { unlinkTwin } from "./relations";
 import {
   convertValue, duplicateName, norm, renameInFormula, renameInViews, renameOptionInViews, renameOptionValue, withLabels, type Col,
 } from "./db-schema";
@@ -14,7 +16,6 @@ const OPTION_TYPES = new Set(["select", "multiselect", "status"]);
 const TX = { timeout: 30_000, maxWait: 10_000 } as const;
 
 export const COLUMN_TYPES = ["text", "number", "select", "multiselect", "date", "checkbox", "status", "url", "email", "phone", "formula", "user", "relation", "file", "created_time", "created_by", "last_edited", "id"];
-const PALETTE = ["#7a0f1a", "#a4525a", "#b4561d", "#62646c", "#b4b8c6", "#8a4a52", "#9a6a30", "#55575e"];
 
 export type ColumnPatch = {
   columnId: string;
@@ -50,6 +51,11 @@ export async function patchColumn(id: string, b: ColumnPatch) {
     if (b.relationDbId !== undefined) next.relationDbId = b.relationDbId || undefined;
     if (b.formula !== undefined) next.formula = b.formula;
     if (b.prefix !== undefined) next.prefix = b.prefix ? b.prefix.toUpperCase() : undefined;
+    // relazione bidirezionale: se cambia tipo o database collegato, la gemella resta a senso unico
+    if (old.pairColId && (next.type !== "relation" || next.relationDbId !== old.relationDbId)) {
+      await unlinkTwin(tx, old, id, cols);
+      delete next.pairColId;
+    }
 
     let newCols = cols.map((c, i) => (i === idx ? next : c));
     if (b.name !== undefined && newCols.some((c, i) => i !== idx && norm(c.name) === norm(next.name))) {
@@ -102,7 +108,7 @@ export async function patchColumn(id: string, b: ColumnPatch) {
   }, TX);
 }
 
-export type NewColumn = { name: string; type: string; options?: string[]; formula?: string; relationDbId?: string; prefix?: string };
+export type NewColumn = { name: string; type: string; options?: unknown[]; formula?: string; relationDbId?: string; prefix?: string };
 
 export async function addColumn(id: string, input: NewColumn) {
   const name = input.name.trim();
@@ -112,7 +118,9 @@ export async function addColumn(id: string, input: NewColumn) {
     const { cols } = await lockDatabase(tx, id);
     if (cols.some((c) => norm(c.name) === norm(name))) throw new HttpError(409, `Esiste già una colonna chiamata «${name}»`);
     const col: Col = { id: `col_${Date.now().toString(36)}${randomBytes(2).toString("hex")}`, name, type: input.type };
-    if (OPTION_TYPES.has(input.type)) col.options = (input.options ?? []).map((label, j) => ({ label: String(label), color: PALETTE[j % PALETTE.length] }));
+    if (OPTION_TYPES.has(input.type)) {
+      try { col.options = normalizeOptions(input.options ?? [], input.type); } catch (e) { throw new HttpError(400, (e as Error).message); }
+    }
     if (input.type === "formula") col.formula = input.formula ?? "";
     if (input.type === "relation" && input.relationDbId) col.relationDbId = input.relationDbId;
     if (input.prefix) col.prefix = input.prefix.toUpperCase();
@@ -127,6 +135,7 @@ export async function deleteColumn(id: string, columnId: string) {
     const { db, cols } = await lockDatabase(tx, id);
     const col = cols.find((c) => c.id === columnId);
     if (!col) throw new HttpError(404, "Colonna non trovata");
+    await unlinkTwin(tx, col, id, cols);
     const rows = await tx.page.findMany({ where: { parentId: id }, select: { id: true, properties: true } });
     for (const r of rows) {
       if (!r.properties) continue;
