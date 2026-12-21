@@ -593,12 +593,12 @@ test("MCP Server (JSON-RPC)", async (t) => {
     assert.equal(status, 401);
   });
 
-  await t.test("initialize + tools/list → 40 tools", async () => {
+  await t.test("initialize + tools/list → 48 tools", async () => {
     const init = await jsonrpc(bearer, "initialize", { protocolVersion: "2025-03-26", capabilities: {}, clientInfo: { name: "test", version: "0" } });
     assert.equal(init.status, 200);
     assert.equal(init.data.result.protocolVersion, "2025-03-26");
     const tools = await jsonrpc(bearer, "tools/list");
-    assert.equal(tools.data.result.tools.length, 40);
+    assert.equal(tools.data.result.tools.length, 48);
   });
 
   await t.test("create_page con markdown + children ricorsivi", async () => {
@@ -909,7 +909,7 @@ test("MCP: schema, cestino, spostamenti, viste, commenti, versioni, condivisione
   });
 
   await t.test("Home personale: Task di più workspace in una vista, viste collegate nelle pagine", async () => {
-    const wsB = (await call("/api/workspaces", { method: "POST", jar: A.jar, body: { name: `Casa ${stamp}` } })).data;
+    const wsB = (await call("/api/workspaces", { method: "POST", jar: A.jar, body: { name: `Casa ${stamp}`, withTasks: false } })).data;
     const taskA = await tool("create_database", {
       workspace_id: wsA.id, title: "Task",
       schema: [
@@ -994,6 +994,96 @@ test("MCP: schema, cestino, spostamenti, viste, commenti, versioni, condivisione
     const raw = (await call(`/api/pages/${pg.id}`, { jar: A.jar })).data.content;
     assert.equal(raw[0].type, "dbView");
     assert.equal(raw[2].type, "paragraph", "database inesistente lasciato come testo");
+  });
+
+  await t.test("Workspace, membri, inviti, copertine e spostamenti tra workspace via MCP", async () => {
+    // nuovo workspace con il database Task già pronto
+    const ws = await tool("create_workspace", { name: `Holding ${stamp}` });
+    assert.ok(ws.id && ws.task_database_id, JSON.stringify(ws));
+    const task = await tool("get_page", { page_id: ws.task_database_id });
+    assert.equal(task.title, "Task");
+    assert.deepEqual(task.columns.map((c) => c.name), ["Stato", "Priorità", "Scadenza", "Sezione", "Assignee", "Pianificato", "Questa settimana?", "Sotto-task", "Task padre"]);
+    assert.ok(task.columns.find((c) => c.name === "Sotto-task").two_way);
+    assert.deepEqual(task.columns.find((c) => c.name === "Stato").options.map((o) => o.group), ["todo", "todo", "in_progress", "in_progress", "done"]);
+    const views = await tool("get_database_views", { database_id: ws.task_database_id });
+    assert.deepEqual((views.views || views).map((v) => v.name), ["Tabella", "Board", "Calendario"]);
+    // la relazione bidirezionale funziona da subito
+    const p1 = (await tool("create_page", { parent_id: ws.task_database_id, title: "Padre", properties: { Stato: "To do", Assignee: "me" } })).id;
+    const p2 = (await tool("create_page", { parent_id: ws.task_database_id, title: "Figlio", properties: { "Task padre": [p1] } })).id;
+    assert.deepEqual((await tool("get_page", { page_id: p1 })).properties["Sotto-task"], [{ id: p2, title: "Figlio" }]);
+    // anche dall'interfaccia (REST) nasce con il Task; con withTasks:false resta vuoto
+    const viaRest = (await call("/api/workspaces", { method: "POST", jar: A.jar, body: { name: `Rest ${stamp}` } })).data;
+    assert.ok(viaRest.taskDatabaseId);
+    assert.equal((await tool("create_workspace", { name: `Vuoto ${stamp}`, with_tasks: false })).task_database_id, null);
+    assert.ok((await tool("create_workspace", { name: "  " })).error, "nome richiesto");
+
+    const ren = await tool("update_workspace", { workspace_id: ws.id, name: `Turb-Holding ${stamp}` });
+    assert.equal(ren.name, `Turb-Holding ${stamp}`);
+
+    // membri e inviti
+    let m = await tool("list_members", { workspace_id: ws.id });
+    assert.equal(m.my_role, "OWNER");
+    assert.equal(m.members.length, 1);
+    const inv = await tool("invite_member", { workspace_id: ws.id, email: `socio-${stamp}@example.com`, role: "VIEWER" });
+    assert.ok(inv.url && inv.url.includes("/invite/"), JSON.stringify(inv));
+    assert.ok((await tool("invite_member", { workspace_id: ws.id, email: "non-una-mail" })).error);
+    m = await tool("list_members", { workspace_id: ws.id });
+    assert.deepEqual(m.invitations.map((i) => [i.email, i.role]), [[`socio-${stamp}@example.com`, "VIEWER"]]);
+    // accetta l'invito e cambia ruolo
+    const S = await guestLogin(`socio-${stamp}@example.com`, `Socio ${stamp}`);
+    const token = inv.url.split("/invite/")[1];
+    const acc = await call(`/api/invitations/${token}`, { method: "POST", jar: S.jar });
+    assert.equal(acc.status, 200, JSON.stringify(acc.data));
+    m = await tool("list_members", { workspace_id: ws.id });
+    const socio = m.members.find((x) => x.email === `socio-${stamp}@example.com`);
+    assert.equal(socio.role, "VIEWER");
+    assert.ok(!(await tool("update_member_role", { workspace_id: ws.id, user_id: socio.id, role: "EDITOR" })).error);
+    assert.equal((await tool("list_members", { workspace_id: ws.id })).members.find((x) => x.id === socio.id).role, "EDITOR");
+    assert.ok((await tool("update_member_role", { workspace_id: ws.id, user_id: socio.id, role: "OWNER" })).error, "un solo proprietario");
+    const inv2 = await tool("invite_member", { workspace_id: ws.id, email: `altro-${stamp}@example.com` });
+    assert.ok(!(await tool("revoke_invitation", { workspace_id: ws.id, invitation_id: inv2.id })).error);
+    assert.ok((await tool("revoke_invitation", { workspace_id: ws.id, invitation_id: inv2.id })).error, "già revocato");
+
+    // spostamento di una pagina con sottopagine e database in un altro workspace
+    const root = await tool("create_page", { workspace_id: wsA.id, title: `Università ${stamp}`, markdown_content: "Esami", children: [{ title: "Fisica" }] });
+    const voti = await tool("create_database", { workspace_id: wsA.id, parent_id: root.id, title: `Voti ${stamp}`, schema: [{ name: "Voto", type: "number" }] });
+    const esame = (await tool("create_page", { parent_id: voti.id, title: "Analisi", properties: { Voto: 28 } })).id;
+    const mv = await tool("move_page", { page_id: root.id, workspace_id: ws.id });
+    assert.ok(!mv.error, mv.error);
+    assert.equal(mv.pages_moved, 4);
+    const moved = await tool("get_page", { page_id: esame });
+    assert.equal(moved.workspace_id, ws.id);
+    assert.equal(moved.properties.Voto, 28);
+    assert.equal((await tool("get_page", { page_id: root.id })).parent_id, null);
+    const found = await tool("search_pages", { workspace_id: ws.id, query: `Università ${stamp}` });
+    assert.ok(found.some((p) => p.id === root.id));
+    // dentro una pagina del nuovo workspace e ritorno
+    const casa = await tool("create_page", { workspace_id: wsA.id, title: `Casa ${stamp}` });
+    const back = await tool("move_page", { page_id: root.id, workspace_id: wsA.id, parent_id: casa.id });
+    assert.equal(back.parent_id, casa.id);
+    assert.ok((await tool("move_page", { page_id: casa.id, workspace_id: ws.id, parent_id: root.id })).error, "non dentro una sua sottopagina");
+    // relazione che resta verso il vecchio workspace: avviso
+    const es = await tool("create_database", { workspace_id: wsA.id, title: `Esercizi ${stamp}b`, schema: [] });
+    const reg = await tool("create_database", { workspace_id: wsA.id, title: `Registro ${stamp}b`, schema: [{ name: "Esercizio", type: "relation", relation_database_id: es.id }] });
+    const mv2 = await tool("move_page", { page_id: reg.id, workspace_id: ws.id });
+    assert.ok(mv2.warnings?.some((w) => w.includes("Esercizio")), JSON.stringify(mv2));
+
+    // copertina e modifica commento
+    const cov = await tool("create_page", { workspace_id: wsA.id, title: `Copertina ${stamp}`, cover: "grad:2" });
+    assert.equal((await tool("get_page", { page_id: cov.id })).cover, "grad:2");
+    await tool("update_page", { page_id: cov.id, cover: "https://example.com/a.jpg" });
+    assert.equal((await tool("get_page", { page_id: cov.id })).cover, "https://example.com/a.jpg");
+    assert.ok((await tool("update_page", { page_id: cov.id, cover: "javascript:alert(1)" })).error, "copertina non valida");
+    await tool("update_page", { page_id: cov.id, cover: null });
+    assert.equal((await tool("get_page", { page_id: cov.id })).cover, undefined);
+    const com = await tool("add_comment", { page_id: cov.id, body: "Prima" });
+    const ed = await tool("update_comment", { page_id: cov.id, comment_id: com.id, body: "Dopo" });
+    assert.equal(ed.body, "Dopo");
+    assert.equal((await tool("list_comments", { page_id: cov.id }))[0].body, "Dopo");
+
+    // il socio esce dal workspace
+    assert.ok(!(await tool("remove_member", { workspace_id: ws.id, user_id: socio.id })).error);
+    assert.equal((await tool("list_members", { workspace_id: ws.id })).members.length, 1);
   });
 
   await t.test("Markdown: collegamenti tra pagine, blocchi speciali, riscrittura senza perdite", async () => {
