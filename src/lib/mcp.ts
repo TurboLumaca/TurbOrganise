@@ -232,7 +232,7 @@ async function rowInput(parentId: string | null | undefined, input: unknown, ctx
 }
 
 async function create_page(args: Args, user: McpUser, baseUrl: string): Promise<unknown> {
-  const ws = await resolveWorkspace(args.workspace_id, user.id);
+  const ws = await resolveWorkspace(args.workspace_id, user.id, args.parent_id);
   const { parent_id, title, markdown_content, visibility, properties, icon, children } = args;
   if (visibility !== undefined && !["PRIVATE", "RESTRICTED", "WORKSPACE"].includes(visibility)) throw new Error("visibility non valida");
   const ctx = { workspaceId: ws.id, userId: user.id };
@@ -327,7 +327,7 @@ async function writePage(name: "append_content" | "update_page", args: Args, use
 }
 
 async function create_database(args: Args, user: McpUser, baseUrl: string): Promise<unknown> {
-  const ws = await resolveWorkspace(args.workspace_id, user.id);
+  const ws = await resolveWorkspace(args.workspace_id, user.id, args.parent_id);
   const { parent_id, title, schema } = args;
   if (!title) throw new Error("title richiesto");
   if (!Array.isArray(schema)) throw new Error("schema richiesto (elenco di colonne)");

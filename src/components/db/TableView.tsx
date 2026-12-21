@@ -22,6 +22,8 @@ export interface TableProps {
   groups: RowGroup[] | null;
   columns: DbColumn[];
   canWrite: boolean;
+  /** Niente modifiche allo schema (rinomina, tipo, elimina, nuova proprietà) */
+  schemaLocked?: boolean;
   wrap: boolean;
   sortActive: boolean;
   selected: Set<string>;
@@ -142,33 +144,41 @@ function TableBlock(p: TableProps & { preset?: Record<string, unknown> }) {
                     <span className="jv-label truncate">{c.name}</span>
                   </DropdownMenuTrigger>
                   <DropdownMenuContent align="start" className="w-60">
-                    <DropdownMenuItem onSelect={() => p.onEditColumn(c)}>
-                      <Pencil aria-hidden />
-                      {["relation", "formula", "id"].includes(c.type) ? "Modifica proprietà" : "Rinomina"}
-                    </DropdownMenuItem>
-                    <DropdownMenuSeparator />
+                    {!p.schemaLocked && (
+                      <>
+                        <DropdownMenuItem onSelect={() => p.onEditColumn(c)}>
+                          <Pencil aria-hidden />
+                          {["relation", "formula", "id"].includes(c.type) ? "Modifica proprietà" : "Rinomina"}
+                        </DropdownMenuItem>
+                        <DropdownMenuSeparator />
+                      </>
+                    )}
                     <DropdownMenuItem onSelect={() => p.onSortBy(c.name, "asc")}><ArrowUp aria-hidden />Ordina A → Z</DropdownMenuItem>
                     <DropdownMenuItem onSelect={() => p.onSortBy(c.name, "desc")}><ArrowDown aria-hidden />Ordina Z → A</DropdownMenuItem>
                     <DropdownMenuItem onSelect={() => p.onFilterBy(c.name)}><ListFilter aria-hidden />Filtra questa colonna</DropdownMenuItem>
                     <DropdownMenuItem onSelect={() => p.onHide(c)}><EyeOff aria-hidden />Nascondi</DropdownMenuItem>
-                    <DropdownMenuSeparator />
-                    <DropdownMenuLabel>Tipo di proprietà</DropdownMenuLabel>
-                    <div className="max-h-56 overflow-y-auto">
-                      {Object.entries(TYPE_LABEL).map(([type, label]) => (
-                        <DropdownMenuItem key={type} onSelect={() => p.onChangeType(c, type as DbColumn["type"])} className={c.type === type ? "text-app-accent" : ""}>
-                          <PropIcon type={type as DbColumn["type"]} />
-                          Tipo: {label}
-                        </DropdownMenuItem>
-                      ))}
-                    </div>
-                    <DropdownMenuSeparator />
-                    <DropdownMenuItem onSelect={() => p.onDeleteColumn(c)}><Trash2 aria-hidden />Elimina colonna</DropdownMenuItem>
+                    {!p.schemaLocked && (
+                      <>
+                        <DropdownMenuSeparator />
+                        <DropdownMenuLabel>Tipo di proprietà</DropdownMenuLabel>
+                        <div className="max-h-56 overflow-y-auto">
+                          {Object.entries(TYPE_LABEL).map(([type, label]) => (
+                            <DropdownMenuItem key={type} onSelect={() => p.onChangeType(c, type as DbColumn["type"])} className={c.type === type ? "text-app-accent" : ""}>
+                              <PropIcon type={type as DbColumn["type"]} />
+                              Tipo: {label}
+                            </DropdownMenuItem>
+                          ))}
+                        </div>
+                        <DropdownMenuSeparator />
+                        <DropdownMenuItem onSelect={() => p.onDeleteColumn(c)}><Trash2 aria-hidden />Elimina colonna</DropdownMenuItem>
+                      </>
+                    )}
                   </DropdownMenuContent>
                 </DropdownMenu>
               </th>
             ))}
             <th className="db-c-last w-full min-w-10 px-0 text-left font-normal">
-              {canWrite && (
+              {canWrite && !p.schemaLocked && (
                 <button type="button" onClick={p.onAddProp} className="db-tool ml-1" aria-label="Aggiungi proprietà" title="Aggiungi una proprietà">
                   <Plus className="size-4" aria-hidden />
                 </button>

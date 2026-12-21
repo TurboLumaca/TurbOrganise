@@ -10,6 +10,7 @@ import { createReactBlockSpec, createReactInlineContentSpec } from "@blocknote/r
 import { withMultiColumn } from "@blocknote/xl-multi-column";
 import { getEditorBridge } from "./bridge";
 import { bookmarkBlock, buttonBlock, embedBlock, equationBlock, syncedBlock, tocBlock } from "./blocks";
+import { dbViewBlock } from "./DbViewBlock";
 
 const quoteShortcuts = createExtension({
   key: "quote-block-shortcuts",
@@ -174,6 +175,7 @@ export const ncloneSchema = withMultiColumn(BlockNoteSchema.create({
     toc: tocBlock(),
     nbutton: buttonBlock(),
     synced: syncedBlock(),
+    dbView: dbViewBlock(),
   },
   inlineContentSpecs: {
     ...defaultInlineContentSpecs,

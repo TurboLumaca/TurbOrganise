@@ -201,6 +201,36 @@ export function parseSorts(input: unknown, cols: Col[]): DbSort[] {
   });
 }
 
+const VIEW_TYPES = ["table", "board", "list", "gallery", "calendar", "timeline", "chart"];
+
+/** Viste in ingresso dall'MCP: controllate (tipo, colonne di filtri, ordinamenti e gruppi) e riportate alla forma dell'interfaccia. */
+export function normalizeViews(input: unknown, cols: Col[]): DbViewDef[] {
+  if (!Array.isArray(input)) throw new Error("views deve essere un elenco di viste");
+  if (input.length === 0 || input.length > 30) throw new Error("Servono da 1 a 30 viste");
+  const ids = new Set<string>();
+  return input.map((raw, i) => {
+    if (!raw || typeof raw !== "object") throw new Error(`Vista ${i + 1} non valida`);
+    const v = { ...(raw as Record<string, unknown>) } as Record<string, unknown> & { id: string; name: string };
+    if (typeof v.id !== "string" || !v.id) throw new Error(`Vista ${i + 1}: serve un id (stringa)`);
+    if (ids.has(v.id)) throw new Error(`Vista ${i + 1}: id duplicato «${v.id}»`);
+    ids.add(v.id);
+    if (typeof v.name !== "string") throw new Error(`Vista ${i + 1}: serve name`);
+    if (!VIEW_TYPES.includes(v.type as string)) throw new Error(`Vista ${i + 1}: type deve essere uno tra ${VIEW_TYPES.join(", ")}`);
+    try {
+      parseFilters(v.filters, cols);
+      parseSorts(v.sorts, cols);
+    } catch (e) {
+      throw new Error(`Vista «${v.name}»: ${(e as Error).message}`);
+    }
+    for (const key of ["groupBy", "dateBy"] as const) {
+      if (v[key] && !cols.some((c) => c.name === v[key])) throw new Error(`Vista «${v.name}»: ${key} «${String(v[key])}» non è una colonna`);
+    }
+    if (Array.isArray(v.filters)) v.filters = v.filters.map((f: Record<string, unknown>, j: number) => ({ id: String(f.id || `f${j}`), col: f.col ?? f.column, op: f.op, value: f.value === undefined || f.value === null ? "" : String(f.value) }));
+    if (Array.isArray(v.sorts)) v.sorts = v.sorts.map((x: Record<string, unknown>) => ({ name: x.name ?? x.column, dir: String(x.dir ?? "asc").startsWith("desc") ? "desc" : "asc" }));
+    return v as unknown as DbViewDef;
+  });
+}
+
 export async function queryDatabase(
   db: { id: string; databaseSchema: string | null; databaseViews: string | null },
   userId: string,

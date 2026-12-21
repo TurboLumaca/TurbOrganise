@@ -13,10 +13,12 @@ export async function resolveLinks(blocks: EditorBlock[], ctx: { workspaceId: st
   const warnings: string[] = [];
   const pageNodes: { props: { pageId: string; title: string; icon?: string }; kind: "inline" | "block"; node: InlineNode | EditorBlock }[] = [];
   const userNodes: Extract<InlineNode, { type: "mention" }>[] = [];
+  const dbViews: EditorBlock[] = [];
   walkBlocks(
     blocks,
     (b) => {
       if (b.type === "pageRef") pageNodes.push({ props: b.props as { pageId: string; title: string; icon?: string }, kind: "block", node: b });
+      if (b.type === "dbView") dbViews.push(b);
     },
     (n) => {
       if (n.type === "pageLink") pageNodes.push({ props: n.props, kind: "inline", node: n });
@@ -63,6 +65,8 @@ export async function resolveLinks(blocks: EditorBlock[], ctx: { workspaceId: st
     }
   }
 
+  if (dbViews.length) await resolveDbViews(dbViews, ctx, warnings);
+
   if (userNodes.length) {
     const members = await prisma.workspaceMember.findMany({
       where: { workspaceId: ctx.workspaceId },
@@ -85,6 +89,49 @@ export async function resolveLinks(blocks: EditorBlock[], ctx: { workspaceId: st
     }
   }
   return warnings;
+}
+
+/** Viste collegate: database per id o per titolo (nel workspace), vista per id o per nome. */
+async function resolveDbViews(nodes: EditorBlock[], ctx: { workspaceId: string; userId: string }, warnings: string[]) {
+  const want = nodes.map((b) => b.props as { databaseId: string; viewId: string; title: string });
+  const ids = want.map((p) => p.databaseId).filter(Boolean);
+  const titles = want.filter((p) => !p.databaseId && p.title.trim()).map((p) => p.title.trim());
+  const candidates = await prisma.page.findMany({
+    where: {
+      workspaceId: ctx.workspaceId,
+      isArchived: false,
+      isDatabase: true,
+      OR: [{ id: { in: ids } }, ...titles.map((t) => ({ title: { equals: t, mode: "insensitive" as const } }))],
+    },
+    select: { id: true, title: true, visibility: true, createdBy: true, updatedAt: true, databaseViews: true },
+    orderBy: { updatedAt: "desc" },
+  });
+  const visible = await visibleTo(candidates, ctx.userId);
+  for (const b of nodes) {
+    const p = b.props as { databaseId: string; viewId: string; title: string };
+    const list = p.databaseId ? visible.filter((d) => d.id === p.databaseId) : visible.filter((d) => d.title.trim().toLowerCase() === p.title.trim().toLowerCase());
+    const hit = list[0];
+    if (!hit) {
+      warnings.push(`Database «${p.databaseId || p.title}» non trovato nel workspace: vista collegata lasciata come testo.`);
+      b.type = "paragraph";
+      b.props = {};
+      b.content = [{ type: "text", text: p.title || p.databaseId, styles: {} }];
+      continue;
+    }
+    if (list.length > 1) warnings.push(`«${p.title}»: ${list.length} database con questo titolo, collegato il più recente (${hit.id}).`);
+    p.databaseId = hit.id;
+    p.title = hit.title || "Database";
+    if (p.viewId) {
+      let views: { id: string; name: string }[] = [];
+      try { views = hit.databaseViews ? JSON.parse(hit.databaseViews) : []; } catch {}
+      const v = views.find((x) => x.id === p.viewId) || views.find((x) => x.name.trim().toLowerCase() === p.viewId.trim().toLowerCase());
+      if (v) p.viewId = v.id;
+      else {
+        warnings.push(`Vista «${p.viewId}» non trovata in «${p.title}»: mostrate tutte le viste. Viste: ${views.map((x) => x.name).join(", ") || "(nessuna)"}`);
+        p.viewId = "";
+      }
+    }
+  }
 }
 
 function unresolvePage(ref: { props: { pageId: string; title: string }; kind: "inline" | "block"; node: InlineNode | EditorBlock }) {

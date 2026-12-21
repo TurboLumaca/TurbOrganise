@@ -34,6 +34,7 @@ export default function SettingsPanel({
   view,
   columns,
   canWrite,
+  canEditSchema = canWrite,
   hidden,
   filters,
   sorts,
@@ -55,6 +56,8 @@ export default function SettingsPanel({
   view: DbViewDef;
   columns: DbColumn[];
   canWrite: boolean;
+  /** Modifica delle proprietà (nome, tipo, ordine): no nella Home */
+  canEditSchema?: boolean;
   hidden: string[];
   filters: DbFilter[];
   sorts: DbSort[];
@@ -274,7 +277,7 @@ export default function SettingsPanel({
                 <li
                   key={c.id}
                   data-prop-id={c.id}
-                  draggable={canWrite}
+                  draggable={canEditSchema}
                   onDragStart={(e) => { setDragId(c.id); e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", c.name); }}
                   onDragOver={(e) => { if (dragId && dragId !== c.id) { e.preventDefault(); setOverId(c.id); } }}
                   onDragLeave={() => setOverId(null)}
@@ -283,10 +286,10 @@ export default function SettingsPanel({
                   className={`group/p flex flex-col rounded-md px-2 py-0.5 hover:bg-[var(--db-hover)] ${overId === c.id ? "outline outline-1 outline-app-accent" : ""}`}
                 >
                   <div className="flex h-8 items-center gap-2 text-sm">
-                    <GripVertical className={`size-3.5 text-app-text3 ${canWrite ? "cursor-grab" : "opacity-0"}`} aria-hidden />
+                    <GripVertical className={`size-3.5 text-app-text3 ${canEditSchema ? "cursor-grab" : "opacity-0"}`} aria-hidden />
                     <PropIcon type={c.type} className="size-3.5 text-app-text3" />
                     <span className={`flex-1 truncate ${isHidden ? "text-app-text3" : ""}`}>{c.name}</span>
-                    {canWrite && (
+                    {canEditSchema && (
                       <span className="flex items-center gap-0.5 opacity-0 focus-within:opacity-100 group-hover/p:opacity-100">
                         <button type="button" aria-label={`Sposta su ${c.name}`} disabled={i === 0} onClick={() => move(c.id, -1)} className="db-tool size-6 min-w-6 p-0 disabled:opacity-30"><ArrowUp className="size-3.5" aria-hidden /></button>
                         <button type="button" aria-label={`Sposta giù ${c.name}`} disabled={i === columns.length - 1} onClick={() => move(c.id, 1)} className="db-tool size-6 min-w-6 p-0 disabled:opacity-30"><ArrowDown className="size-3.5" aria-hidden /></button>
@@ -303,7 +306,7 @@ export default function SettingsPanel({
                       {isHidden ? <EyeOff className="size-3.5" aria-hidden /> : <Eye className="size-3.5" aria-hidden />}
                     </button>
                   </div>
-                  {canWrite && (
+                  {canEditSchema && (
                     <select
                       aria-label={`Tipo di ${c.name}`}
                       value={c.type}
@@ -317,7 +320,7 @@ export default function SettingsPanel({
               );
             })}
           </ul>
-          {canWrite && (
+          {canEditSchema && (
             <button type="button" data-testid="settings-add-prop" onClick={onAddProp} className="mt-1 flex h-8 w-full items-center gap-1.5 rounded-md px-2 text-sm text-app-text3 hover:bg-[var(--db-hover)] hover:text-app-text">
               <Plus className="size-4" aria-hidden />
               Aggiungi una proprietà

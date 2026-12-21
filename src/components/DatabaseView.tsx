@@ -44,34 +44,69 @@ const ChartView = dynamic(() => import("./db/ChartView"), {
 
 const COLORS = ["#7a0f1a", "#a4525a", "#b4561d", "#62646c", "#b4b8c6", "#8a4a52", "#9a6a30", "#55575e"];
 
+/** Database di origine della Home (righe di più workspace). */
+export interface HomeSourceT {
+  id: string;
+  title: string;
+  workspace: { id: string; name: string; slug: string };
+  columns: DbColumn[];
+}
+export interface HomeDataT {
+  sources: HomeSourceT[];
+  columns: DbColumn[];
+  views: DbViewDef[];
+  rows: RowT[];
+  pages: { id: string; title: string; icon?: string | null; parentId: string | null; isDatabase?: boolean }[];
+  members: { id: string; name: string }[];
+  configured?: boolean;
+}
+
+const keyOf = (n: string) => n.trim().toLowerCase();
+/** Colonna calcolata della Home con il nome del workspace della riga */
+const HOME_WS = "Workspace";
+
 export default function DatabaseView({
   page,
   onExpandRow,
   onChanged,
   onRefresh,
+  lockedViewId,
+  home,
 }: {
   page: PageData;
-  onExpandRow: (id: string) => void;
+  /** Apertura a pagina intera; nella Home arriva anche lo slug del workspace della riga */
+  onExpandRow: (id: string, workspaceSlug?: string) => void;
   onChanged: () => void;
   onRefresh: () => void;
+  /** Vista collegata (blocco in una pagina): mostra solo questa vista */
+  lockedViewId?: string;
+  /** Home personale: righe dei database di più workspace, schema non modificabile da qui */
+  home?: HomeDataT;
 }) {
   // righe come arrivano dal server: valori per ID di colonna; `rows` li espone per nome (come li usa l'interfaccia)
-  const [rawRows, setRawRows] = useState<RowT[]>([]);
-  const { pages: allPages } = usePages();
-  const [columns, setColumns] = useState<DbColumn[]>(page.databaseSchema || []);
+  const [rawRows, setRawRows] = useState<RowT[]>(home?.rows || []);
+  const { pages: treePages } = usePages();
+  const [homeSources, setHomeSources] = useState<HomeSourceT[]>(home?.sources || []);
+  const [homePages, setHomePages] = useState<HomeDataT["pages"]>(home?.pages || []);
+  const allPages = useMemo(() => (home ? [...treePages, ...homePages.filter((p) => !treePages.some((t) => t.id === p.id))] : treePages), [home, treePages, homePages]) as typeof treePages;
+  const [columns, setColumns] = useState<DbColumn[]>(home?.columns || page.databaseSchema || []);
+  const schemaLocked = !!home || !page.canWrite;
   const rows = useMemo(() => rawRows.map((r) => ({ ...r, properties: toNamed(r.properties, columns) })), [rawRows, columns]);
   const [schemaError, setSchemaError] = useState("");
-  const [members, setMembers] = useState<{ id: string; name: string }[]>([]);
+  const [members, setMembers] = useState<{ id: string; name: string }[]>(home?.members || []);
   const [peekId, setPeekId] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [pop, setPop] = useState<PopState>(null);
 
   // ------- Viste con nome (salvate nel database: pages.databaseViews) -------
   const [views, setViews] = useState<DbViewDef[]>(() => {
-    const saved = Array.isArray(page.databaseViews) ? (page.databaseViews as DbViewDef[]) : [];
+    const saved = home ? home.views : Array.isArray(page.databaseViews) ? (page.databaseViews as DbViewDef[]) : [];
     return saved.length ? saved : [{ id: "v_default", name: "Tabella", type: "table" }];
   });
   const [activeViewId, setActiveViewId] = useState<string>(() => {
+    if (lockedViewId && views.some((v) => v.id === lockedViewId || v.name === lockedViewId)) {
+      return views.find((v) => v.id === lockedViewId || v.name === lockedViewId)!.id;
+    }
     try {
       const last = localStorage.getItem(`nclone-view-${page.id}`);
       if (last && views.some((v) => v.id === last)) return last;
@@ -86,14 +121,16 @@ export default function DatabaseView({
     if (!page.canWrite) return;
     if (viewsSaveTimer.current) clearTimeout(viewsSaveTimer.current);
     viewsSaveTimer.current = setTimeout(() => {
-      void api(`/api/pages/${page.id}`, { method: "PATCH", body: JSON.stringify({ databaseViews: next }) });
+      if (home) void api("/api/home", { method: "PUT", body: JSON.stringify({ views: next }) });
+      else void api(`/api/pages/${page.id}`, { method: "PATCH", body: JSON.stringify({ databaseViews: next }) });
     }, 400);
   };
   const activeView = views.find((v) => v.id === activeViewId) || views[0];
   useEffect(() => {
+    if (lockedViewId) return;
     try { localStorage.setItem(`nclone-view-${page.id}`, activeView.id); } catch {}
     setPop(null);
-  }, [activeView.id, page.id]);
+  }, [activeView.id, page.id, lockedViewId]);
 
   // tutto ciò che descrive la vista attiva vive nella vista stessa (salvata nel database)
   const mode: ViewType = activeView.type;
@@ -138,24 +175,60 @@ export default function DatabaseView({
 
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }));
 
+  const isHome = !!home;
   const loadRows = useCallback(async () => {
+    if (isHome) {
+      // Home: righe di tutti i database scelti, con colonne unite e colonna Workspace
+      const d = await api<HomeDataT>("/api/home");
+      setColumns(d.columns);
+      setHomeSources(d.sources);
+      setHomePages(d.pages);
+      setMembers(d.members);
+      setRawRows(d.rows);
+      return;
+    }
     // solo le righe di questo database (con proprietà); l'albero leggero arriva da usePages()
     setRawRows(await api<RowT[]>(`/api/pages?workspace_id=${page.workspaceId}&parent_id=${page.id}`));
-  }, [page.workspaceId, page.id]);
+  }, [page.workspaceId, page.id, isHome]);
 
-  useEffect(() => { loadRows(); }, [loadRows]);
+  const skipFirstLoad = useRef(isHome);
   useEffect(() => {
+    if (skipFirstLoad.current) { skipFirstLoad.current = false; return; }
+    loadRows();
+  }, [loadRows]);
+  useEffect(() => {
+    if (isHome) return;
     api<{ id: string; name: string }[]>(`/api/users?workspace_id=${page.workspaceId}`).then(setMembers);
-  }, [page.workspaceId]);
+  }, [page.workspaceId, isHome]);
+
+  /** Home: database di origine di una riga. */
+  const sourceOf = useCallback((rowId: string) => {
+    const r = rawRows.find((x) => x.id === rowId);
+    return r ? homeSources.find((s) => s.id === r.parentId) : undefined;
+  }, [rawRows, homeSources]);
+  /** Home: valori per nome → per id di colonna del database di origine (le colonne che lì non esistono si saltano). */
+  const toSourceIds = (src: HomeSourceT, named: Record<string, unknown>) => {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(named)) {
+      const c = src.columns.find((x) => keyOf(x.name) === keyOf(k));
+      if (c) out[c.id] = v;
+    }
+    return out;
+  };
+
+  const expandRow = useCallback((id: string) => {
+    onExpandRow(id, isHome ? sourceOf(id)?.workspace.slug : undefined);
+  }, [onExpandRow, isHome, sourceOf]);
 
   /** Apertura di una riga secondo la vista: anteprima laterale, centrata o pagina intera. */
   const openRow = useCallback((id: string) => {
-    if (openIn === "page") onExpandRow(id);
+    if (openIn === "page") expandRow(id);
     else setPeekId(id);
-  }, [openIn, onExpandRow]);
+  }, [openIn, expandRow]);
 
   /** Aggiunta, eliminazione, ordine e visibilità delle colonne. Nomi e tipi passano da updateColumn. */
   const saveSchema = async (newCols: DbColumn[]) => {
+    if (schemaLocked && isHome) return;
     const before = columns;
     setSchemaError("");
     setColumns(newCols);
@@ -173,7 +246,12 @@ export default function DatabaseView({
     if (data.properties && typeof data.properties === "object") {
       const { properties, ...rest } = data;
       const before = rows.find((r) => r.id === rowId)?.properties;
-      data = { ...rest, propertiesPatch: toIds(propsDiff(before, properties as Record<string, unknown>), columns) };
+      const diff = propsDiff(before, properties as Record<string, unknown>);
+      if (isHome) {
+        const src = sourceOf(rowId);
+        if (!src) return;
+        data = { ...rest, propertiesPatch: toSourceIds(src, diff) };
+      } else data = { ...rest, propertiesPatch: toIds(diff, columns) };
     }
     await api(`/api/pages/${rowId}`, { method: "PATCH", body: JSON.stringify(data) });
     await loadRows();
@@ -184,6 +262,21 @@ export default function DatabaseView({
   const addRow = async (preset?: Record<string, unknown>) => {
     // i filtri attivi danno i valori di partenza; il preset (gruppo, data del calendario) ha la precedenza
     const initial = { ...filterDefaults(filters, columns), ...(preset || {}) };
+    if (isHome) {
+      // Home: la riga nasce nel database del workspace indicato (filtro o gruppo Workspace), altrimenti nel primo
+      const wsName = initial[HOME_WS];
+      const src = homeSources.find((s) => s.workspace.name === wsName) || homeSources[0];
+      if (!src) { setSchemaError("Nessun database Task nei tuoi workspace: creane uno chiamato «Task»."); return; }
+      delete initial[HOME_WS];
+      const props = toSourceIds(src, initial);
+      const r = await api<{ id: string }>("/api/pages", {
+        method: "POST",
+        body: JSON.stringify({ workspace_id: src.workspace.id, parent_id: src.id, title: "Nuova riga", ...(Object.keys(props).length ? { properties: props } : {}) }),
+      });
+      await loadRows();
+      openRow(r.id);
+      return;
+    }
     const r = await api<{ id: string }>("/api/pages", {
       method: "POST",
       body: JSON.stringify({
@@ -200,6 +293,7 @@ export default function DatabaseView({
 
   /** Ordine manuale delle righe (sortOrder), come il trascinamento di Notion. */
   const reorderRows = async (orderedIds: string[]) => {
+    if (isHome) return;
     setRawRows((prev) => {
       const byId = new Map(prev.map((r) => [r.id, r]));
       return orderedIds.map((id) => byId.get(id)!).filter(Boolean);
@@ -271,7 +365,15 @@ export default function DatabaseView({
   const bulkSet = async (col: DbColumn, value: string | null) => {
     const ids = [...selected];
     await Promise.all(
-      ids.map((id) => api(`/api/pages/${id}`, { method: "PATCH", body: JSON.stringify({ propertiesPatch: { [col.id]: value } }) }))
+      ids.map((id) => {
+        let patch: Record<string, unknown> = { [col.id]: value };
+        if (isHome) {
+          const src = sourceOf(id);
+          patch = src ? toSourceIds(src, { [col.name]: value }) : {};
+          if (!Object.keys(patch).length) return Promise.resolve();
+        }
+        return api(`/api/pages/${id}`, { method: "PATCH", body: JSON.stringify({ propertiesPatch: patch }) });
+      })
     );
     await loadRows();
     onChanged();
@@ -409,6 +511,7 @@ export default function DatabaseView({
     patchActive({ collapsed: collapsed.includes(key) ? collapsed.filter((k) => k !== key) : [...collapsed, key] });
 
   const setGroupValue = (row: RowT, col: DbColumn, value: unknown) => {
+    if (col.readOnly || (isHome && !sourceOf(row.id)?.columns.some((c) => keyOf(c.name) === keyOf(col.name)))) return;
     const props = { ...(row.properties || {}), [col.name]: value };
     setRawRows((prev) => prev.map((r) => (r.id === row.id ? { ...r, properties: toIds(props, columns) } : r)));
     const member = col.type === "user" ? members.find((m) => m.name === value) : undefined;
@@ -480,9 +583,9 @@ export default function DatabaseView({
       </div>
     );
   };
-  const bulkColumn = groupColumn && (groupColumn.type === "select" || groupColumn.type === "status")
+  const bulkColumn = groupColumn && !groupColumn.readOnly && (groupColumn.type === "select" || groupColumn.type === "status")
     ? groupColumn
-    : columns.find((c) => c.type === "status" || c.type === "select");
+    : columns.find((c) => !c.readOnly && (c.type === "status" || c.type === "select"));
   const dateColumn = columns.find((c) => c.type === "date" && c.name === activeView.dateBy) || columns.find((c) => c.type === "date") || null;
 
   const addFilterFor = (name: string) => {
@@ -495,7 +598,7 @@ export default function DatabaseView({
   return (
     <div className="db-view">
       <ViewTabs
-        views={views}
+        views={lockedViewId ? views.filter((v) => v.id === activeView.id) : views}
         activeId={activeView.id}
         canWrite={page.canWrite}
         onSelect={setActiveViewId}
@@ -516,7 +619,7 @@ export default function DatabaseView({
             onToggleSettings={() => setSettingsOpen((o) => !o)}
             canWrite={page.canWrite}
             onNewRow={() => void addRow()}
-            onNewProp={() => setNewColOpen(true)}
+            onNewProp={schemaLocked ? undefined : () => setNewColOpen(true)}
           />
         }
       />
@@ -546,7 +649,7 @@ export default function DatabaseView({
               <option value="__none__">Vuoto</option>
             </select>
           )}
-          <button type="button" onClick={bulkDuplicate} className="db-tool"><Copy className="size-3.5" aria-hidden />Duplica</button>
+          {!isHome && <button type="button" onClick={bulkDuplicate} className="db-tool"><Copy className="size-3.5" aria-hidden />Duplica</button>}
           <button type="button" onClick={bulkDelete} className="db-tool"><Trash2 className="size-3.5" aria-hidden />Elimina</button>
           <button type="button" onClick={() => setSelected(new Set())} className="db-tool" aria-label="Deseleziona"><X className="size-3.5" aria-hidden /></button>
         </div>
@@ -562,8 +665,9 @@ export default function DatabaseView({
             onToggleGroup={toggleGroup}
             columns={visibleColumns}
             canWrite={!!page.canWrite}
+            schemaLocked={schemaLocked}
             wrap={!!activeView.wrap}
-            sortActive={sorts.length > 0}
+            sortActive={sorts.length > 0 || isHome}
             selected={selected}
             onToggleSelect={toggleSelect}
             onSelectMany={(ids, on) => setSelected((prev) => {
@@ -580,7 +684,7 @@ export default function DatabaseView({
                 row={r}
                 ctx={ctxFor(r)}
                 members={members}
-                readOnly={!page.canWrite}
+                readOnly={!page.canWrite || !!c.readOnly || (isHome && !sourceOf(r.id)?.columns.some((x) => keyOf(x.name) === keyOf(c.name)))}
                 onSave={(value, extra) => updateRow(r.id, { properties: value, ...(extra || {}) })}
               />
             )}
@@ -699,6 +803,7 @@ export default function DatabaseView({
             view={activeView}
             columns={columns}
             canWrite={!!page.canWrite}
+            canEditSchema={!schemaLocked}
             hidden={hidden}
             filters={filters}
             sorts={sorts}
@@ -727,7 +832,7 @@ export default function DatabaseView({
             mode={openIn}
             onMode={(m) => patchActive({ openIn: m })}
             onClose={() => setPeekId(null)}
-            onExpand={(id) => { setPeekId(null); onExpandRow(id); }}
+            onExpand={(id) => { setPeekId(null); expandRow(id); }}
             onChanged={loadRows}
           />
         )}

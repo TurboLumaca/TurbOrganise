@@ -6,6 +6,7 @@
  * Sintassi supportata (oltre al Markdown classico):
  * - collegamenti a pagine: [[Titolo]] o [[ID]] (in riga) e <mention-page id="ID">Titolo</mention-page>
  * - blocco «Pagina»: <page id="ID">Titolo</page> (anche solo <page>Titolo</page>)
+ * - vista collegata di un database: <database id="ID" view="ID o nome vista">Titolo</database> (anche solo <database>Titolo</database>)
  * - menzione utente: <mention-user id="ID">Nome</mention-user>
  * - callout: <callout icon="💡" color="yellow">testo</callout>
  * - toggle: <details><summary>Titolo</summary> … </details>
@@ -339,6 +340,15 @@ function parseLines(lines: string[]): EditorBlock[] {
       continue;
     }
 
+    // vista collegata di un database
+    const dbv = t.match(/^<database\s*([^>]*?)\s*(?:\/>|>([\s\S]*?)<\/database>)$/i);
+    if (dbv) {
+      const a = attrs(dbv[1]);
+      i++;
+      push({ type: "dbView", props: { databaseId: a.id || "", viewId: a.view || "", title: unesc(dbv[2] ?? a.title ?? "") } });
+      continue;
+    }
+
     // incorporamenti e file
     const media = t.match(/^<(embed|bookmark|video|audio|file|image)\s+([^>]*?)\s*\/?>(?:<\/\1>)?$/i);
     if (media) {
@@ -490,6 +500,10 @@ function blockToMd(b: EditorBlock, numberIndex: number): { md: string; childrenD
       };
     case "pageRef":
       return { md: `<page id="${esc(String(p.pageId || ""))}">${esc(String(p.title || "Senza titolo"))}</page>` };
+    case "dbView":
+      return {
+        md: `<database id="${esc(String(p.databaseId || ""))}"${p.viewId ? ` view="${esc(String(p.viewId))}"` : ""}>${esc(String(p.title || "Database"))}</database>`,
+      };
     case "columnList":
       return {
         md:

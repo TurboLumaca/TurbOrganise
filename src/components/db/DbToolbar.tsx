@@ -48,7 +48,7 @@ export function ToolbarRight({
   onToggleSettings: () => void;
   canWrite: boolean;
   onNewRow: () => void;
-  onNewProp: () => void;
+  onNewProp?: () => void;
 }) {
   const [searchOpen, setSearchOpen] = useState(!!query);
   const searchRef = useRef<HTMLInputElement>(null);
@@ -126,7 +126,7 @@ export function ToolbarRight({
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
               <DropdownMenuItem onSelect={onNewRow}>Nuova riga</DropdownMenuItem>
-              <DropdownMenuItem onSelect={onNewProp}>Nuova proprietà</DropdownMenuItem>
+              {onNewProp && <DropdownMenuItem onSelect={onNewProp}>Nuova proprietà</DropdownMenuItem>}
             </DropdownMenuContent>
           </DropdownMenu>
         </span>

@@ -146,7 +146,7 @@ export default function MobileMenu({
               )}
               <section aria-label="Navigazione" className="mt-2 border-t border-app-border pt-2">
                 <button type="button" className={item} onClick={() => go("")}><Home aria-hidden />Home</button>
-                <button type="button" className={item} onClick={() => go("?view=hub")}><ListChecks aria-hidden />Le mie Task</button>
+                <button type="button" className={item} onClick={() => go("?view=hub")}><ListChecks aria-hidden />Home personale</button>
                 <button type="button" className={item} onClick={() => go("?view=trash")}><Trash2 aria-hidden />Cestino</button>
                 <button type="button" className={item} onClick={() => go("?view=settings")}><Settings aria-hidden />Impostazioni e profilo</button>
               </section>
