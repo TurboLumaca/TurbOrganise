@@ -8,13 +8,14 @@ import { sharePage, unsharePage } from "./sharing";
 import { findBacklinks } from "./backlinks";
 import { markdownToBlocks, blocksToMarkdown } from "./markdown";
 import { mdToBlocks } from "./page-links";
+import { columnInfo, normalizeOptions, parseFilters, parseSorts, queryDatabase } from "./db-rows";
+import { makeTwoWay } from "./relations";
 import { ID, WS, parseJson, resolveWorkspace, pageUrl, type Args, type Col, type McpUser } from "./mcp-util";
 
 /** Strumenti MCP aggiuntivi: schema dei database, cestino, spostamenti, viste, commenti, versioni, condivisione, file. */
 
 const MAX_FILE_BYTES = 4 * 1024 * 1024;
 const VIEW_TYPES = ["table", "board", "list", "gallery", "calendar", "timeline", "chart"];
-const COLOR = (j: number) => ["#7a0f1a", "#a4525a", "#b4561d", "#62646c", "#b4b8c6", "#8a4a52", "#9a6a30", "#55575e"][j % 8];
 
 type Handler = (args: Args, user: McpUser, baseUrl: string) => Promise<unknown>;
 
@@ -45,13 +46,32 @@ function colByName(cols: Col[], name: unknown): Col {
   return c;
 }
 
-const colInfo = (c: Col & { formula?: string }) => ({ name: c.name, type: c.type, options: c.options?.map((o) => o.label), formula: c.formula });
+const colInfo = (c: Col) => columnInfo(c);
+
+/** Il database collegato da una relazione: esistente, nello stesso workspace e leggibile. */
+async function relationTarget(id: unknown, workspaceId: string, user: McpUser) {
+  if (id === undefined || id === null || id === "") return undefined;
+  const t = await prisma.page.findUnique({ where: { id: String(id) }, select: { id: true, isDatabase: true, workspaceId: true, isArchived: true } });
+  if (!t || !t.isDatabase || t.isArchived) throw new Error("relation_database_id non è un database");
+  if (t.workspaceId !== workspaceId) throw new Error("Il database collegato deve stare nello stesso workspace");
+  if (!(await canReadPage(t.id, user))) throw new Error("Accesso negato al database collegato");
+  return t.id;
+}
 
 // ---------- colonne ----------
 const add_column: Handler = async (a, u) => {
   const { db } = await writableDatabase(a.database_id, u);
   if (!a.name || !a.type) throw new Error("name e type richiesti");
-  const r = await addColumn(db.id, { name: String(a.name), type: String(a.type), options: a.options, formula: a.formula, relationDbId: a.relation_database_id, prefix: a.prefix });
+  const relationDbId = String(a.type) === "relation" ? await relationTarget(a.relation_database_id, db.workspaceId, u) : undefined;
+  if (a.two_way && !relationDbId) throw new Error("two_way richiede relation_database_id");
+  if (a.two_way && !String(a.reverse_name || "").trim()) throw new Error("two_way richiede reverse_name (nome della colonna nel database collegato)");
+  if (a.options !== undefined && !Array.isArray(a.options)) throw new Error("options deve essere un elenco");
+  const r = await addColumn(db.id, { name: String(a.name), type: String(a.type), options: a.options, formula: a.formula, relationDbId, prefix: a.prefix });
+  if (a.two_way) {
+    if (!(await canWritePage(relationDbId!, u))) throw new Error("Accesso negato al database collegato");
+    const t = await makeTwoWay(db.id, r.column.id, String(a.reverse_name));
+    return { column: colInfo(t.column), reverse_column: { database_id: t.targetDbId, ...colInfo(t.twin) } };
+  }
   return { column: colInfo(r.column), version: r.version };
 };
 
@@ -62,17 +82,27 @@ const update_column: Handler = async (a, u) => {
   if (a.name !== undefined) b.name = String(a.name);
   if (a.type !== undefined) b.type = String(a.type);
   if (a.options !== undefined) {
-    if (!Array.isArray(a.options)) throw new Error("options deve essere un elenco di etichette");
-    // le opzioni esistenti mantengono il colore
-    b.options = a.options.map((l: string, j: number) => ({ label: String(l), color: col.options?.find((o) => o.label === l)?.color ?? COLOR(j) }));
+    if (!Array.isArray(a.options)) throw new Error("options deve essere un elenco di opzioni");
+    // le opzioni esistenti mantengono colore e gruppo, se non indicati
+    b.options = normalizeOptions(a.options, String(a.type ?? col.type), col.options || []);
   }
   if (a.option_renames !== undefined) b.optionRenames = a.option_renames;
   if (a.formula !== undefined) b.formula = String(a.formula);
   if (a.prefix !== undefined) b.prefix = a.prefix === null ? null : String(a.prefix);
-  if (a.relation_database_id !== undefined) b.relationDbId = a.relation_database_id;
+  if (a.relation_database_id !== undefined) b.relationDbId = a.relation_database_id === null ? null : (await relationTarget(a.relation_database_id, db.workspaceId, u)) ?? null;
   if (b.type !== undefined && !COLUMN_TYPES.includes(b.type)) throw new Error(`Tipo non valido. Tipi ammessi: ${COLUMN_TYPES.join(", ")}`);
-  const r = await patchColumn(db.id, b);
-  return { columns: (r.databaseSchema as (Col & { formula?: string })[]).map(colInfo), version: r.version };
+  if (a.two_way && !String(a.reverse_name || "").trim()) throw new Error("two_way richiede reverse_name");
+  const hasPatch = Object.keys(b).length > 1;
+  const r = hasPatch ? await patchColumn(db.id, b) : null;
+  if (a.two_way) {
+    const target = b.relationDbId ?? col.relationDbId;
+    if (target && !(await canWritePage(target, u))) throw new Error("Accesso negato al database collegato");
+    const t = await makeTwoWay(db.id, col.id, String(a.reverse_name));
+    const fresh = parseJson<Col[]>((await prisma.page.findUniqueOrThrow({ where: { id: db.id }, select: { databaseSchema: true } })).databaseSchema, []);
+    return { columns: fresh.map(colInfo), reverse_column: { database_id: t.targetDbId, ...colInfo(t.twin) } };
+  }
+  if (!r) throw new Error("Nessuna modifica indicata");
+  return { columns: (r.databaseSchema as Col[]).map(colInfo), version: r.version };
 };
 
 const delete_column: Handler = async (a, u) => {
@@ -143,8 +173,14 @@ const get_database_views: Handler = async (a, u) => {
   return { views: parseJson<unknown[]>(db.databaseViews, []), version: db.version };
 };
 
+const query_database: Handler = async (a, u) => {
+  const db = await readablePage(a.database_id, u);
+  if (!db.isDatabase) throw new Error("La pagina non è un database");
+  return queryDatabase(db, u.id, { viewId: a.view, filters: a.filters, sorts: a.sorts, query: a.query, limit: a.limit, offset: a.offset });
+};
+
 const set_database_views: Handler = async (a, u) => {
-  const { db } = await writableDatabase(a.database_id, u);
+  const { db, cols } = await writableDatabase(a.database_id, u);
   if (!Array.isArray(a.views)) throw new Error("views deve essere un elenco di viste");
   if (a.views.length === 0 || a.views.length > 30) throw new Error("Servono da 1 a 30 viste");
   const ids = new Set<string>();
@@ -155,6 +191,17 @@ const set_database_views: Handler = async (a, u) => {
     ids.add(v.id);
     if (typeof v.name !== "string") throw new Error(`Vista ${i + 1}: serve name`);
     if (!VIEW_TYPES.includes(v.type)) throw new Error(`Vista ${i + 1}: type deve essere uno tra ${VIEW_TYPES.join(", ")}`);
+    try {
+      parseFilters(v.filters, cols);
+      parseSorts(v.sorts, cols);
+    } catch (e) {
+      throw new Error(`Vista «${v.name}»: ${(e as Error).message}`);
+    }
+    for (const key of ["groupBy", "dateBy"] as const) {
+      if (v[key] && !cols.some((c) => c.name === v[key])) throw new Error(`Vista «${v.name}»: ${key} «${v[key]}» non è una colonna`);
+    }
+    if (Array.isArray(v.filters)) v.filters = v.filters.map((f: Record<string, unknown>, j: number) => ({ id: String(f.id || `f${j}`), col: f.col ?? f.column, op: f.op, value: f.value === undefined || f.value === null ? "" : String(f.value) }));
+    if (Array.isArray(v.sorts)) v.sorts = v.sorts.map((x: Record<string, unknown>) => ({ name: x.name ?? x.column, dir: String(x.dir ?? "asc").startsWith("desc") ? "desc" : "asc" }));
   }
   const json = JSON.stringify(a.views);
   if (json.length > 200_000) throw new Error("Viste troppo grandi");
@@ -327,7 +374,7 @@ export const EXTRA_HANDLERS: Record<string, Handler> = {
   add_column, update_column, delete_column,
   delete_page, list_trash, restore_page, purge_page,
   move_page, reorder_pages,
-  get_database_views, set_database_views,
+  get_database_views, set_database_views, query_database,
   list_comments, add_comment, resolve_comment, delete_comment,
   list_versions, get_version, restore_version,
   get_permissions, share_page, unshare_page, set_visibility, set_public_link, get_backlinks,
@@ -347,9 +394,11 @@ export const EXTRA_DEFS = [
       type: "object",
       properties: {
         database_id: DB, name: { type: "string" }, type: { type: "string", enum: COLUMN_TYPES },
-        options: { type: "array", items: { type: "string" } },
+        options: { type: "array", description: "Opzioni: etichette, oppure oggetti {label, color, group}. color: #rrggbb o un colore di Notion (gray, brown, orange, yellow, green, blue, purple, pink, red). group solo per status: todo, in_progress, done.", items: { anyOf: [{ type: "string" }, { type: "object", properties: { label: { type: "string" }, color: { type: "string" }, group: { type: "string", enum: ["todo", "in_progress", "done"] } }, required: ["label"] }] } },
         formula: { type: "string", description: 'Solo per formula, es. prop("Prezzo") * prop("Quantità")' },
-        relation_database_id: { type: "string", description: "Solo per relation: database collegato" },
+        relation_database_id: { type: "string", description: "Solo per relation: database collegato (anche lo stesso database, per sotto-elementi)" },
+        two_way: { type: "boolean", description: "Solo per relation: bidirezionale, come in Notion. Crea nel database collegato la colonna reverse_name, che si aggiorna da sola." },
+        reverse_name: { type: "string", description: "Nome della colonna inversa (con two_way), es. «Task padre» per «Sotto-task»" },
         prefix: { type: "string", description: "Solo per id: prefisso, es. TASK" },
       },
       required: ["database_id", "name", "type"],
@@ -363,9 +412,11 @@ export const EXTRA_DEFS = [
       type: "object",
       properties: {
         database_id: DB, column: COL, name: { type: "string", description: "Nuovo nome" }, type: { type: "string", enum: COLUMN_TYPES },
-        options: { type: "array", items: { type: "string" }, description: "Elenco completo delle opzioni" },
+        options: { type: "array", description: "Elenco completo delle opzioni: etichette, oppure oggetti {label, color, group}. color: #rrggbb o un colore di Notion (gray, brown, orange, yellow, green, blue, purple, pink, red). group solo per status: todo, in_progress, done.", items: { anyOf: [{ type: "string" }, { type: "object", properties: { label: { type: "string" }, color: { type: "string" }, group: { type: "string", enum: ["todo", "in_progress", "done"] } }, required: ["label"] }] } },
         option_renames: { type: "object", additionalProperties: { type: "string" } },
         formula: { type: "string" }, prefix: { type: ["string", "null"] }, relation_database_id: { type: ["string", "null"] },
+        two_way: { type: "boolean", description: "Rende bidirezionale una relazione esistente (serve reverse_name): crea la colonna inversa e la riempie." },
+        reverse_name: { type: "string" },
       },
       required: ["database_id", "column"],
     },
@@ -411,6 +462,24 @@ export const EXTRA_DEFS = [
       type: "object",
       properties: { parent_id: { type: ["string", "null"] }, ordered_ids: { type: "array", items: { type: "string" } } },
       required: ["ordered_ids"],
+    },
+  },
+  {
+    name: "query_database",
+    description:
+      "Cerca righe in un database con filtri e ordinamenti (come una vista di Notion), con paginazione. Restituisce i valori per nome di colonna, comprese formule e relazioni (con titolo). Puoi partire da una vista salvata (view = id o nome) e aggiungere filtri. Operatori: contains, not_contains, is, is_not, empty, not_empty; numeri gt, lt, gte, lte; date is, before, after (AAAA-MM-GG); checkbox checked, unchecked. Per il titolo usa la colonna «Titolo».",
+    inputSchema: {
+      type: "object",
+      properties: {
+        database_id: DB,
+        view: { type: "string", description: "Vista salvata da usare (id o nome), facoltativa" },
+        filters: { type: "array", description: "Filtri in AND", items: { type: "object", properties: { column: { type: "string" }, op: { type: "string" }, value: {} }, required: ["column", "op"] } },
+        sorts: { type: "array", items: { type: "object", properties: { column: { type: "string" }, dir: { type: "string", enum: ["asc", "desc"] } }, required: ["column"] } },
+        query: { type: "string", description: "Testo da cercare in titolo e valori" },
+        limit: { type: "integer", description: "Default 100, max 500" },
+        offset: { type: "integer" },
+      },
+      required: ["database_id"],
     },
   },
   {
