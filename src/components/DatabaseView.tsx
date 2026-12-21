@@ -27,7 +27,7 @@ import { InputDialog } from "./dialogs";
 import TimelineView from "./db/TimelineView";
 import SettingsPanel from "./db/SettingsPanel";
 import TableView from "./db/TableView";
-import { GalleryView, ListView } from "./db/CardViews";
+import { GalleryView, ListView, LIST_DEFAULT_COLS } from "./db/CardViews";
 import { FilterBar, FilterSortPopovers, ToolbarRight, type PopState } from "./db/DbToolbar";
 import ViewTabs, { newViewId, VIEW_TYPES } from "./db/ViewTabs";
 import {
@@ -99,7 +99,8 @@ export default function DatabaseView({
   const mode: ViewType = activeView.type;
   const filters = useMemo(() => viewFilters(activeView), [activeView]);
   const sorts = useMemo(() => viewSorts(activeView), [activeView]);
-  const hidden = activeView.hidden || [];
+  // Lista: finché la vista non ha una scelta propria mostra solo le prime proprietà, le altre restano attivabili dalle impostazioni
+  const hidden = activeView.hidden ?? (mode === "list" ? columns.slice(LIST_DEFAULT_COLS).map((c) => c.id) : []);
   const openIn: OpenMode = activeView.openIn || "side";
 
   const patchActive = (patch: Partial<DbViewDef>) =>
