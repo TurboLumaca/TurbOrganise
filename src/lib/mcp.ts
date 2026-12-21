@@ -1,6 +1,6 @@
 import { prisma } from "./db";
 import { canReadPage, canWritePage } from "./perm";
-import { markdownToBlocks, blocksToMarkdown } from "./markdown";
+import { blocksToMarkdown } from "./markdown";
 import { ConflictError, createPage, snapshotVersion, updatePageLocked, visibleTo } from "./pages";
 import { HttpError } from "./http";
 import { toNamed } from "./db-schema";
@@ -8,6 +8,7 @@ import { plainText } from "./plain-text";
 import { searchPages } from "./search";
 import { ID, WS, parseJson, resolveWorkspace, pageUrl, type Args, type Col, type McpUser } from "./mcp-util";
 import { EXTRA_DEFS, EXTRA_HANDLERS } from "./mcp-tools";
+import { mdToBlocks } from "./page-links";
 
 export type { McpUser };
 
@@ -55,7 +56,7 @@ const BASE_DEFS = [
         workspace_id: WS,
         parent_id: { type: "string", description: "Pagina o database padre (facoltativo)" },
         title: { type: "string" },
-        markdown_content: { type: "string", description: "Contenuto in Markdown" },
+        markdown_content: { type: "string", description: "Contenuto in Markdown (vedi la sintassi nelle istruzioni del server: [[Titolo]] per collegare pagine, <callout>, <details>, [TOC], elenchi annidati con 2 spazi…)" },
         visibility: { type: "string", enum: ["PRIVATE", "RESTRICTED", "WORKSPACE"] },
         properties: { type: "object", description: "Valori delle colonne se il padre è un database" },
         icon: { type: "string", description: "Emoji come icona" },
@@ -71,7 +72,7 @@ const BASE_DEFS = [
   {
     name: "append_content",
     description:
-      "Aggiunge Markdown in fondo a una pagina esistente senza toccare il resto (consigliato rispetto a update_page per non perdere blocchi speciali).",
+      "Aggiunge Markdown in fondo a una pagina esistente senza toccare il resto.",
     inputSchema: {
       type: "object",
       properties: { page_id: ID, markdown_content: { type: "string" }, expected_version: { type: "integer" } },
@@ -81,7 +82,7 @@ const BASE_DEFS = [
   {
     name: "update_page",
     description:
-      "Modifica titolo, icona, proprietà e/o contenuto. ATTENZIONE: markdown_content SOSTITUISCE tutto il contenuto (i blocchi speciali come colonne, equazioni o embed vanno persi). Le proprietà vengono unite a quelle esistenti: un valore null rimuove la proprietà.",
+      "Modifica titolo, icona, proprietà e/o contenuto. markdown_content SOSTITUISCE tutto il contenuto: parti dal Markdown di get_page (i blocchi senza sintassi Markdown compaiono come <!--nblock {...} --> e vanno lasciati intatti, così non si perdono). Le proprietà vengono unite a quelle esistenti: un valore null rimuove la proprietà.",
     inputSchema: {
       type: "object",
       properties: {
@@ -227,6 +228,9 @@ async function create_page(args: Args, user: McpUser, baseUrl: string): Promise<
   const ws = await resolveWorkspace(args.workspace_id, user.id);
   const { parent_id, title, markdown_content, visibility, properties, icon, children } = args;
   if (visibility !== undefined && !["PRIVATE", "RESTRICTED", "WORKSPACE"].includes(visibility)) throw new Error("visibility non valida");
+  const ctx = { workspaceId: ws.id, userId: user.id };
+  const main = await mdToBlocks(markdown_content || "", ctx);
+  const warnings = [...main.warnings];
   let page;
   try {
     page = await createPage(
@@ -236,7 +240,7 @@ async function create_page(args: Args, user: McpUser, baseUrl: string): Promise<
         createdBy: user.id,
         title: title ? String(title) : null,
         icon,
-        content: markdownToBlocks(markdown_content || ""),
+        content: main.blocks,
         visibility,
         properties: properties || {},
         normalizeProps: (schema, input) => normalizeProps(schema as Col[], input),
@@ -250,21 +254,24 @@ async function create_page(args: Args, user: McpUser, baseUrl: string): Promise<
   let childCount = 0;
   if (Array.isArray(children)) {
     for (const ch of children) {
+      const sub = await mdToBlocks(ch.markdown_content || "", ctx);
+      warnings.push(...sub.warnings);
+      const subJson = JSON.stringify(sub.blocks);
       await prisma.page.create({
         data: {
           workspaceId: ws.id,
           parentId: page.id,
           createdBy: user.id,
           title: ch.title || "Senza titolo",
-          content: JSON.stringify(markdownToBlocks(ch.markdown_content || "")),
-          plainText: plainText(JSON.stringify(markdownToBlocks(ch.markdown_content || ""))),
+          content: subJson,
+          plainText: plainText(subJson),
           visibility: page.visibility,
         },
       });
       childCount++;
     }
   }
-  return { id: page.id, title: page.title, children_created: childCount, url: await pageUrl(page, baseUrl) };
+  return { id: page.id, title: page.title, children_created: childCount, url: await pageUrl(page, baseUrl), ...(warnings.length ? { warnings } : {}) };
 }
 
 async function writePage(name: "append_content" | "update_page", args: Args, user: McpUser, baseUrl: string): Promise<unknown> {
@@ -272,13 +279,19 @@ async function writePage(name: "append_content" | "update_page", args: Args, use
   if (!page || page.isArchived) throw new Error("Pagina non trovata");
   if (!(await canWritePage(page.id, user))) throw new Error("Accesso negato alla pagina");
   const data: Record<string, unknown> = {};
+  const ctx = { workspaceId: page.workspaceId, userId: user.id };
+  let warnings: string[] = [];
   if (args.title !== undefined) data.title = String(args.title);
   if (args.icon !== undefined) data.icon = args.icon || null;
   if (name === "append_content") {
     if (typeof args.markdown_content !== "string") throw new Error("markdown_content richiesto");
-    data.content = JSON.stringify([...parseJson<unknown[]>(page.content, []), ...markdownToBlocks(args.markdown_content)]);
+    const r = await mdToBlocks(args.markdown_content, ctx);
+    warnings = r.warnings;
+    data.content = JSON.stringify([...parseJson<unknown[]>(page.content, []), ...r.blocks]);
   } else if (args.markdown_content !== undefined) {
-    data.content = JSON.stringify(markdownToBlocks(String(args.markdown_content)));
+    const r = await mdToBlocks(args.markdown_content, ctx);
+    warnings = r.warnings;
+    data.content = JSON.stringify(r.blocks);
   }
   if (args.properties !== undefined) {
     if (typeof args.properties !== "object" || !args.properties) throw new Error("properties deve essere un oggetto");
@@ -298,7 +311,7 @@ async function writePage(name: "append_content" | "update_page", args: Args, use
     throw e;
   }
   if (typeof data.content === "string") await snapshotVersion(page.id, data.content, updated.properties, user.id);
-  return { id: updated.id, title: updated.title, version: updated.version, updated_at: updated.updatedAt, url: await pageUrl(updated, baseUrl) };
+  return { id: updated.id, title: updated.title, version: updated.version, updated_at: updated.updatedAt, url: await pageUrl(updated, baseUrl), ...(warnings.length ? { warnings } : {}) };
 }
 
 async function create_database(args: Args, user: McpUser, baseUrl: string): Promise<unknown> {

@@ -828,6 +828,30 @@ test("MCP: schema, cestino, spostamenti, viste, commenti, versioni, condivisione
     assert.ok((await tool("upload_file", { page_id: b, name: "x", data_base64: Buffer.alloc(4 * 1024 * 1024 + 1).toString("base64") })).error, "oltre 4 MB rifiutato");
   });
 
+  await t.test("Markdown: collegamenti tra pagine, blocchi speciali, riscrittura senza perdite", async () => {
+    const target = await tool("create_page", { workspace_id: wsA.id, title: `Meta ${stamp}` });
+    const md = [
+      `Vai a [[Meta ${stamp}]] e a [[Inesistente ${stamp}]]`,
+      `<page>Meta ${stamp}</page>`,
+      `<callout icon="🎯" color="blue">Attenzione</callout>`,
+      "<details><summary>Apri</summary>", "", "  dentro", "", "</details>",
+      "[TOC]", "", "- padre", "  - figlio", "", "| A | B |", "| --- | --- |", "| 1 | 2 |", "| 3 | 4 |",
+      "```js", "x()", "```",
+    ].join("\n");
+    const src = await tool("create_page", { workspace_id: wsA.id, title: "Con collegamenti", markdown_content: md });
+    assert.ok(src.warnings?.some((w) => w.includes("Inesistente")), "avviso per il link non trovato");
+    const bl = await tool("get_backlinks", { page_id: target.id });
+    assert.ok(bl.some((x) => x.id === src.id), "[[Titolo]] crea un backlink");
+    const g = await tool("get_page", { page_id: src.id });
+    assert.ok(g.markdown.includes(`<mention-page id="${target.id}">Meta ${stamp}</mention-page>`), "link in riga riletto");
+    assert.ok(g.markdown.includes(`<page id="${target.id}">`), "blocco Pagina riletto");
+    for (const piece of ["<callout", "<details><summary>Apri</summary>", "[TOC]", "  - figlio", "| 3 | 4 |", "```js"]) assert.ok(g.markdown.includes(piece), `riletto: ${piece}`);
+    // riscrivere il Markdown letto non cambia nulla
+    await tool("update_page", { page_id: src.id, markdown_content: g.markdown });
+    const g2 = await tool("get_page", { page_id: src.id });
+    assert.equal(g2.markdown, g.markdown, "update_page con il Markdown di get_page è senza perdite");
+  });
+
   await t.test("permessi: un altro utente non tocca ciò che non vede", async () => {
     const X = await guestLogin(`ext2-${stamp}@example.com`, `Ext2 ${stamp}`);
     const tokX = (await call("/api/tokens", { method: "POST", jar: X.jar, body: { name: "x" } })).data.token;

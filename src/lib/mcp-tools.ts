@@ -7,6 +7,7 @@ import { addComment } from "./comments";
 import { sharePage, unsharePage } from "./sharing";
 import { findBacklinks } from "./backlinks";
 import { markdownToBlocks, blocksToMarkdown } from "./markdown";
+import { mdToBlocks } from "./page-links";
 import { ID, WS, parseJson, resolveWorkspace, pageUrl, type Args, type Col, type McpUser } from "./mcp-util";
 
 /** Strumenti MCP aggiuntivi: schema dei database, cestino, spostamenti, viste, commenti, versioni, condivisione, file. */
@@ -279,8 +280,9 @@ const create_synced_block: Handler = async (a, u) => {
   const ws = await resolveWorkspace(a.workspace_id, u.id);
   const m = await prisma.workspaceMember.findUniqueOrThrow({ where: { workspaceId_userId: { workspaceId: ws.id, userId: u.id } } });
   if (m.role === "VIEWER") throw new Error("Sola lettura");
-  const rec = await prisma.syncedBlock.create({ data: { workspaceId: ws.id, content: JSON.stringify(markdownToBlocks(String(a.markdown_content ?? ""))), createdBy: u.id } });
-  return { id: rec.id, version: rec.version };
+  const { blocks, warnings } = await mdToBlocks(a.markdown_content, { workspaceId: ws.id, userId: u.id });
+  const rec = await prisma.syncedBlock.create({ data: { workspaceId: ws.id, content: JSON.stringify(blocks), createdBy: u.id } });
+  return { id: rec.id, version: rec.version, ...(warnings.length ? { warnings } : {}) };
 };
 
 const get_synced_block: Handler = async (a, u) => {
@@ -290,10 +292,11 @@ const get_synced_block: Handler = async (a, u) => {
 
 const update_synced_block: Handler = async (a, u) => {
   const rec = await syncedFor(a.synced_block_id, u.id, true);
-  const json = JSON.stringify(markdownToBlocks(String(a.markdown_content ?? "")));
+  const { blocks, warnings } = await mdToBlocks(a.markdown_content, { workspaceId: rec.workspaceId, userId: u.id });
+  const json = JSON.stringify(blocks);
   if (json.length > 1_000_000) throw new Error("Contenuto troppo grande");
   const up = await prisma.syncedBlock.update({ where: { id: rec.id }, data: { content: json, version: { increment: 1 } } });
-  return { id: up.id, version: up.version, message: "Tutte le pagine che usano il blocco lo vedono aggiornato." };
+  return { id: up.id, version: up.version, message: "Tutte le pagine che usano il blocco lo vedono aggiornato.", ...(warnings.length ? { warnings } : {}) };
 };
 
 // ---------- file ----------
