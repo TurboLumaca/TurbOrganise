@@ -19,6 +19,7 @@ import { api, DbColumn, propsDiff } from "./types";
 import type { PageData } from "./PageView";
 import RowPanel from "./RowPanel";
 import PropCell from "./db/PropCell";
+import { OPTION_COLORS } from "./db/values";
 import PropValue from "./db/PropValue";
 import CalendarView from "./db/CalendarView";
 import { KanbanColumn } from "./db/Kanban";
@@ -42,7 +43,7 @@ const ChartView = dynamic(() => import("./db/ChartView"), {
   loading: () => <div className="mt-4 h-64 animate-pulse rounded-lg bg-app-hover" role="status" aria-label="Caricamento grafico…" />,
 });
 
-const COLORS = ["#7a0f1a", "#a4525a", "#b4561d", "#62646c", "#b4b8c6", "#8a4a52", "#9a6a30", "#55575e"];
+const COLORS = OPTION_COLORS;
 
 /** Database di origine della Home (righe di più workspace). */
 export interface HomeSourceT {
@@ -686,6 +687,9 @@ export default function DatabaseView({
                 members={members}
                 readOnly={!page.canWrite || !!c.readOnly || (isHome && !sourceOf(r.id)?.columns.some((x) => keyOf(x.name) === keyOf(c.name)))}
                 onSave={(value, extra) => updateRow(r.id, { properties: value, ...(extra || {}) })}
+                onAddOption={async (label) => {
+                  await updateColumn(c.id, { options: [...(c.options || []), { label, color: COLORS[(c.options || []).length % COLORS.length] }] });
+                }}
               />
             )}
             onEditColumn={setRenameCol}

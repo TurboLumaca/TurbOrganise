@@ -6,6 +6,7 @@ import { toIds, toNamed } from "@/lib/db-schema";
 import { api, DbColumn, propsDiff } from "../types";
 import { usePages } from "../PagesContext";
 import PropCell from "./PropCell";
+import { OPTION_COLORS } from "./values";
 import PropIcon from "./PropIcon";
 import { TYPE_LABEL } from "./props";
 import type { RowT } from "./rowTypes";
@@ -24,6 +25,7 @@ export default function RowProperties({
   canWrite,
   onSave,
   onOpenPage,
+  onAddOption,
 }: {
   row: RowT;
   columns: DbColumn[];
@@ -31,6 +33,8 @@ export default function RowProperties({
   canWrite: boolean;
   onSave: (properties: Record<string, unknown>, extra?: Record<string, unknown>) => void;
   onOpenPage?: (id: string) => void;
+  /** Crea una nuova opzione nella colonna (select, multi-select, stato) del database. */
+  onAddOption?: (col: DbColumn, label: string) => Promise<void>;
 }) {
   const { pages } = usePages();
   const [showEmpty, setShowEmpty] = useState(true);
@@ -59,6 +63,7 @@ export default function RowProperties({
               members={members}
               readOnly={!canWrite}
               onSave={onSave}
+              onAddOption={onAddOption ? (label) => onAddOption(col, label) : undefined}
             />
           </div>
         </div>
@@ -134,6 +139,18 @@ export function PagePropertiesBlock({
     [row.properties, columns, page.id, onVersion]
   );
 
+  const addOption = useCallback(
+    async (col: DbColumn, label: string) => {
+      const options = [...(col.options || []), { label, color: OPTION_COLORS[(col.options || []).length % OPTION_COLORS.length] }];
+      const r = await api<{ databaseSchema: DbColumn[] }>(`/api/pages/${page.parentId}/schema`, {
+        method: "PATCH",
+        body: JSON.stringify({ columnId: col.id, options }),
+      });
+      setColumns(r.databaseSchema);
+    },
+    [page.parentId]
+  );
+
   if (!columns.length) return null;
-  return <RowProperties row={row} columns={columns} members={members} canWrite={page.canWrite} onSave={(p, e) => void save(p, e)} onOpenPage={onOpenPage} />;
+  return <RowProperties row={row} columns={columns} members={members} canWrite={page.canWrite} onSave={(p, e) => void save(p, e)} onOpenPage={onOpenPage} onAddOption={addOption} />;
 }

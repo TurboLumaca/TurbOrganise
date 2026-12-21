@@ -1,6 +1,8 @@
 "use client";
 
+import { useRef, useState } from "react";
 import { X } from "lucide-react";
+import Popover from "./Popover";
 import { DbColumn } from "../types";
 import { COMPUTED_TYPES, EXTRA_TYPES, ExtraPropEditor, type PropContext } from "./props";
 import { fmtDate, OptionPill, UserPill } from "./PropValue";
@@ -17,6 +19,7 @@ export default function PropCell({
   members,
   readOnly,
   onSave,
+  onAddOption,
 }: {
   col: DbColumn;
   row: RowT;
@@ -24,9 +27,54 @@ export default function PropCell({
   members: { id: string; name: string }[];
   readOnly: boolean;
   onSave: (properties: Record<string, unknown>, extra?: Record<string, unknown>) => void;
+  /** Se presente, i menu delle opzioni offrono «Nuova opzione…» (come «Crea» di Notion). */
+  onAddOption?: (label: string) => Promise<void>;
 }) {
+  const anchorRef = useRef<HTMLSpanElement>(null);
+  const [creating, setCreating] = useState(false);
+  const [draft, setDraft] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
   const value = row.properties?.[col.name];
   const save = (v: unknown, extra?: Record<string, unknown>) => onSave({ ...(row.properties || {}), [col.name]: v }, extra);
+
+  const NEW = "__new_option__";
+  const canCreate = !!onAddOption && !readOnly;
+  const commitNew = async (apply: (label: string) => void) => {
+    const label = draft.trim();
+    if (!label || busy) return;
+    const existing = col.options?.find((o) => o.label.toLowerCase() === label.toLowerCase());
+    setBusy(true);
+    setErr("");
+    try {
+      if (!existing) await onAddOption!(label);
+      apply(existing ? existing.label : label);
+      setCreating(false);
+      setDraft("");
+    } catch (e) {
+      setErr((e as Error).message || "Impossibile creare l'opzione");
+    } finally {
+      setBusy(false);
+    }
+  };
+  const creator = (apply: (label: string) => void) => (
+    <Popover anchor={anchorRef.current} open={creating} onClose={() => { setCreating(false); setDraft(""); setErr(""); }} width={240} label={`Crea opzione in ${col.name}`}>
+      <form onSubmit={(e) => { e.preventDefault(); void commitNew(apply); }} className="flex flex-col gap-1.5">
+        <input
+          autoFocus
+          value={draft}
+          onChange={(e) => setDraft(e.target.value)}
+          placeholder="Nome della nuova opzione"
+          aria-label={`Nuova opzione di ${col.name}`}
+          className="neu-bare db-field w-full"
+        />
+        {err && <span className="px-1 text-xs text-app-danger">{err}</span>}
+        <button type="submit" disabled={!draft.trim() || busy} data-testid="create-option" className="rounded-md px-2 py-1.5 text-left text-sm text-app-accent hover:bg-[var(--db-hover)] disabled:opacity-50">
+          {draft.trim() ? `Crea «${draft.trim()}»` : "Crea"}
+        </button>
+      </form>
+    </Popover>
+  );
 
   if (EXTRA_TYPES.has(col.type)) {
     return (
@@ -57,18 +105,23 @@ export default function PropCell({
   if (col.type === "status" || col.type === "select") {
     const opt = col.options?.find((o) => o.label === value);
     return (
-      <span className="relative flex min-h-6 min-w-0 items-center">
+      <span ref={anchorRef} className="relative flex min-h-6 min-w-0 items-center">
         {value ? <OptionPill label={String(value)} color={opt?.color} dot={col.type === "status"} /> : <span className="h-5 w-full" />}
         <select
           value={(value as string) || ""}
           disabled={readOnly}
           aria-label={col.name}
-          onChange={(e) => save(e.target.value || null)}
+          onChange={(e) => {
+            if (e.target.value === NEW) { setCreating(true); return; }
+            save(e.target.value || null);
+          }}
           className={overlay}
         >
           <option value="">Vuoto</option>
           {col.options?.map((o) => <option key={o.label} value={o.label}>{o.label}</option>)}
+          {canCreate && <option value={NEW}>＋ Nuova opzione…</option>}
         </select>
+        {canCreate && creator((label) => save(label))}
       </span>
     );
   }
@@ -77,7 +130,7 @@ export default function PropCell({
     const selected = Array.isArray(value) ? (value as string[]) : [];
     const rest = (col.options || []).filter((o) => !selected.includes(o.label));
     return (
-      <div className="group/ms flex min-h-6 flex-wrap items-center gap-1">
+      <div ref={anchorRef as unknown as React.RefObject<HTMLDivElement>} className="group/ms flex min-h-6 flex-wrap items-center gap-1">
         {selected.map((s) => (
           <span key={s} className="relative inline-flex items-center">
             <OptionPill label={s} color={col.options?.find((o) => o.label === s)?.color} />
@@ -94,17 +147,22 @@ export default function PropCell({
             )}
           </span>
         ))}
-        {!readOnly && rest.length > 0 && (
+        {!readOnly && (rest.length > 0 || canCreate) && (
           <select
             value=""
             aria-label={`Aggiungi ${col.name}`}
-            onChange={(e) => { if (e.target.value) save([...selected, e.target.value]); }}
+            onChange={(e) => {
+              if (e.target.value === NEW) { setCreating(true); return; }
+              if (e.target.value) save([...selected, e.target.value]);
+            }}
             className="neu-bare w-6 cursor-pointer text-xs text-app-text3 opacity-0 group-hover/ms:opacity-100 focus:opacity-100"
           >
             <option value="">+</option>
             {rest.map((o) => <option key={o.label} value={o.label}>{o.label}</option>)}
+            {canCreate && <option value={NEW}>＋ Nuova opzione…</option>}
           </select>
         )}
+        {canCreate && creator((label) => save(selected.includes(label) ? selected : [...selected, label]))}
       </div>
     );
   }

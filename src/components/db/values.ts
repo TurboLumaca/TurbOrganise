@@ -96,3 +96,6 @@ export function displayValue(col: DbColumn, row: PropRow, ctx: PropContext): str
   return formatFormulaValue(rawValue(col, row, ctx));
 }
 
+
+/** Tavolozza delle opzioni di select/stato: le nuove prendono il colore successivo. */
+export const OPTION_COLORS = ["#7a0f1a", "#a4525a", "#b4561d", "#62646c", "#b4b8c6", "#8a4a52", "#9a6a30", "#55575e"];
