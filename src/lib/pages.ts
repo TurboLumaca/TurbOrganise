@@ -2,7 +2,8 @@ import { prisma } from "./db";
 import { plainText } from "./plain-text";
 import { HttpError } from "./http";
 import { canEditWorkspace, getRole } from "./members";
-import { canWritePage, filterVisiblePages, hiddenByAncestors } from "./perm";
+import { canWriteMany, canWritePage, filterVisiblePages, hiddenByAncestors } from "./perm";
+import { planOrder } from "./order";
 
 /**
  * Servizio condiviso tra REST (`/api/*`) e MCP: tutte le operazioni che devono
@@ -185,4 +186,68 @@ export async function createPage(input: NewPage, user: { id: string }) {
       visibility: input.visibility || "WORKSPACE",
     },
   });
+}
+
+/**
+ * Imposta l'ordine dei fratelli sotto `parentId` e sposta lì le pagine che arrivano da un altro genitore.
+ * Non incrementa `version`: l'editor aperto non va in conflitto per un riordino. Usata da REST e MCP.
+ */
+export async function reorderPages(user: { id: string }, parentId: string | null, orderedIds: string[]) {
+  if (orderedIds.length === 0) throw new HttpError(400, "orderedIds richiesto");
+  if (new Set(orderedIds).size !== orderedIds.length) throw new HttpError(400, "orderedIds contiene duplicati");
+  const pages = await prisma.page.findMany({ where: { id: { in: orderedIds } }, select: { id: true, workspaceId: true, parentId: true, isArchived: true } });
+  if (pages.length !== orderedIds.length) throw new HttpError(404, "Pagina non trovata");
+  const wsId = pages[0].workspaceId;
+  if (pages.some((p) => p.workspaceId !== wsId || p.isArchived)) throw new HttpError(400, "Pagine non valide");
+
+  if (parentId) {
+    const parent = await prisma.page.findUnique({ where: { id: parentId }, select: { workspaceId: true, isArchived: true } });
+    if (!parent || parent.workspaceId !== wsId || parent.isArchived) throw new HttpError(400, "Destinazione non valida");
+    if (!(await canWritePage(parentId, user))) throw new HttpError(403, "Accesso negato alla destinazione");
+    // niente cicli: il nuovo genitore non può stare sotto una delle pagine spostate
+    const moved = new Set(pages.filter((p) => p.parentId !== parentId).map((p) => p.id));
+    let cursor: string | null = parentId;
+    const seen = new Set<string>();
+    while (cursor && !seen.has(cursor)) {
+      if (moved.has(cursor)) throw new HttpError(400, "Non puoi spostare una pagina dentro una sua sottopagina");
+      seen.add(cursor);
+      const row: { parentId: string | null } | null = await prisma.page.findUnique({ where: { id: cursor }, select: { parentId: true } });
+      cursor = row?.parentId ?? null;
+    }
+  } else {
+    const member = await prisma.workspaceMember.findUnique({ where: { workspaceId_userId: { workspaceId: wsId, userId: user.id } } });
+    if (!member) throw new HttpError(403, "Workspace non accessibile");
+  }
+
+  // Ordinamento frazionario: si aggiornano solo le pagine che cambiano posto (di solito una).
+  const cur = new Map<string, number | undefined>();
+  const siblings = await prisma.page.findMany({ where: { id: { in: orderedIds }, parentId }, select: { id: true, sortOrder: true } });
+  for (const sRow of siblings) cur.set(sRow.id, sRow.sortOrder);
+  const plan = planOrder(orderedIds, cur);
+  const moving = pages.filter((p) => (p.parentId ?? null) !== parentId).map((p) => p.id);
+  const ids = new Set([...plan.keys(), ...moving]);
+  // serve il permesso di scrittura solo sulle pagine che cambiano davvero
+  if (!(await canWriteMany([...ids], user))) throw new HttpError(403, "Accesso negato");
+  await prisma.$transaction(
+    [...ids].map((id) =>
+      prisma.page.update({ where: { id }, data: { parentId, ...(plan.has(id) ? { sortOrder: plan.get(id) } : {}) }, select: { id: true } })
+    )
+  );
+  return { updated: ids.size };
+}
+
+/** Ripristina il contenuto di una versione della cronologia (e ne registra una nuova). */
+export async function restoreVersion(pageId: string, versionId: string, userId: string) {
+  const snapshot = await prisma.pageVersion.findUnique({ where: { id: versionId } });
+  if (!snapshot || snapshot.pageId !== pageId) throw new HttpError(404, "Versione non trovata");
+  const page = await prisma.page.update({
+    where: { id: pageId },
+    data: { content: snapshot.contentSnapshot, plainText: plainText(snapshot.contentSnapshot), properties: snapshot.propertiesSnapshot, version: { increment: 1 } },
+  });
+  const versionNumber = await nextVersionNumber(pageId);
+  await prisma.pageVersion.create({
+    data: { pageId, contentSnapshot: snapshot.contentSnapshot, propertiesSnapshot: snapshot.propertiesSnapshot, versionNumber, savedBy: userId },
+  });
+  await pruneVersions(pageId);
+  return { version: page.version };
 }

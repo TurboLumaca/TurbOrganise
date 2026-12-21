@@ -6,21 +6,16 @@ import { HttpError } from "./http";
 import { toNamed } from "./db-schema";
 import { plainText } from "./plain-text";
 import { searchPages } from "./search";
+import { ID, WS, parseJson, resolveWorkspace, pageUrl, type Args, type Col, type McpUser } from "./mcp-util";
+import { EXTRA_DEFS, EXTRA_HANDLERS } from "./mcp-tools";
 
-export interface McpUser {
-  id: string;
-  name: string;
-  email: string;
-}
+export type { McpUser };
 
 const COLUMN_TYPES = [
   "text", "number", "select", "multiselect", "date", "checkbox", "status", "url", "email", "phone",
 ];
 
-const ID = { type: "string" } as const;
-const WS = { type: "string", description: "ID del workspace (facoltativo se ne hai uno solo)" } as const;
-
-export const TOOL_DEFS = [
+const BASE_DEFS = [
   {
     name: "list_workspaces",
     description: "Elenca i workspace di NClone accessibili all'utente.",
@@ -128,37 +123,9 @@ export const TOOL_DEFS = [
   },
 ];
 
+export const TOOL_DEFS = [...BASE_DEFS, ...EXTRA_DEFS];
+
 const COLORS = ["#6366f1", "#10b981", "#f59e0b", "#ef4444", "#0ea5e9", "#ec4899", "#8b5cf6", "#64748b"];
-
-function parseJson<T>(s: string | null | undefined, fallback: T): T {
-  if (!s) return fallback;
-  try { return JSON.parse(s) as T; } catch { return fallback; }
-}
-
-/** Workspace indicato, oppure l'unico a cui l'utente appartiene. */
-async function resolveWorkspace(workspaceId: string | undefined, userId: string): Promise<{ id: string; slug: string }> {
-  if (workspaceId) {
-    const m = await prisma.workspaceMember.findUnique({
-      where: { workspaceId_userId: { workspaceId, userId } },
-      include: { workspace: true },
-    });
-    if (!m) throw new Error("Workspace non accessibile");
-    return { id: m.workspace.id, slug: m.workspace.slug };
-  }
-  const ms = await prisma.workspaceMember.findMany({ where: { userId }, include: { workspace: true }, orderBy: { workspace: { createdAt: "asc" } } });
-  if (ms.length === 0) throw new Error("Nessun workspace disponibile");
-  // Più workspace: senza workspace_id si usa il primo di cui si è proprietari (lo spazio personale)
-  const pick = ms.length === 1 ? ms[0] : ms.find((m) => m.role === "OWNER");
-  if (!pick) throw new Error("Hai più workspace: indica workspace_id (usa list_workspaces)");
-  return { id: pick.workspace.id, slug: pick.workspace.slug };
-}
-
-async function pageUrl(page: { id: string; workspaceId: string }, base: string) {
-  const ws = await prisma.workspace.findUnique({ where: { id: page.workspaceId }, select: { slug: true } });
-  return `${base}/w/${ws?.slug ?? ""}?p=${page.id}`;
-}
-
-type Col = { id: string; name: string; type: string; options?: { label: string; color: string }[] };
 
 /** Valida/normalizza i valori delle proprietà di una riga rispetto alle colonne del database. */
 function normalizeProps(cols: Col[], input: Record<string, unknown>): Record<string, unknown> {
@@ -187,8 +154,6 @@ function stripInternal(props: Record<string, unknown> | null) {
   void _id;
   return rest;
 }
-
-type Args = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
 
 async function list_workspaces(_args: Args, user: McpUser): Promise<unknown> {
   const memberships = await prisma.workspaceMember.findMany({ where: { userId: user.id }, include: { workspace: true } });
@@ -384,6 +349,7 @@ const HANDLERS: Record<string, (args: Args, user: McpUser, baseUrl: string) => P
   append_content: (a, u, b) => writePage("append_content", a, u, b),
   update_page: (a, u, b) => writePage("update_page", a, u, b),
   create_database,
+  ...EXTRA_HANDLERS,
 };
 
 export async function executeTool(name: string, args: Args, user: McpUser, baseUrl = ""): Promise<unknown> {

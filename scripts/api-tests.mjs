@@ -593,12 +593,12 @@ test("MCP Server (JSON-RPC)", async (t) => {
     assert.equal(status, 401);
   });
 
-  await t.test("initialize + tools/list → 8 tools", async () => {
+  await t.test("initialize + tools/list → 36 tools", async () => {
     const init = await jsonrpc(bearer, "initialize", { protocolVersion: "2025-03-26", capabilities: {}, clientInfo: { name: "test", version: "0" } });
     assert.equal(init.status, 200);
     assert.equal(init.data.result.protocolVersion, "2025-03-26");
     const tools = await jsonrpc(bearer, "tools/list");
-    assert.equal(tools.data.result.tools.length, 8);
+    assert.equal(tools.data.result.tools.length, 36);
   });
 
   await t.test("create_page con markdown + children ricorsivi", async () => {
@@ -683,6 +683,158 @@ test("MCP Server (JSON-RPC)", async (t) => {
     );
     const rA = await jsonrpc(bearer, "tools/call", { name: "get_page", arguments: { page_id: pageId } });
     assert.ok(!rA.data.result.isError, "A accede alla propria pagina");
+  });
+});
+
+test("MCP: schema, cestino, spostamenti, viste, commenti, versioni, condivisione, file", async (t) => {
+  const A = await ownerLogin();
+  const wsA = (await call("/api/workspaces", { jar: A.jar })).data[0];
+  const bearer = (await call("/api/tokens", { method: "POST", jar: A.jar, body: { name: "ext" } })).data.token;
+  const tool = async (name, args) => {
+    const r = (await jsonrpc(bearer, "tools/call", { name, arguments: args })).data.result;
+    const text = r.content[0].text;
+    return r.isError ? { error: text } : JSON.parse(text);
+  };
+  let dbId = "", rowId = "";
+
+  await t.test("colonne: aggiungi, rinomina, converti tipo, rinomina opzione, elimina", async () => {
+    dbId = (await tool("create_database", { workspace_id: wsA.id, title: `Ext DB ${stamp}`, schema: [{ name: "Stato", type: "select", options: ["Da fare", "Fatto"] }] })).id;
+    rowId = (await tool("create_page", { parent_id: dbId, title: "R1", properties: { Stato: "Da fare" } })).id;
+    const add = await tool("add_column", { database_id: dbId, name: "Punti", type: "number" });
+    assert.equal(add.column.name, "Punti");
+    assert.ok((await tool("add_column", { database_id: dbId, name: "punti", type: "text" })).error, "nome duplicato rifiutato");
+    await tool("update_column", { database_id: dbId, column: "Stato", option_renames: { "Da fare": "Todo" }, options: ["Todo", "Fatto"] });
+    let g = await tool("get_page", { page_id: dbId });
+    assert.equal(g.rows[0].properties.Stato, "Todo", "il valore segue la rinomina dell'opzione");
+    await tool("update_column", { database_id: dbId, column: "Punti", name: "Voto" });
+    await tool("update_page", { page_id: rowId, properties: { Voto: 7 } });
+    await tool("update_column", { database_id: dbId, column: "Voto", type: "text" });
+    g = await tool("get_page", { page_id: dbId });
+    assert.equal(g.rows[0].properties.Voto, "7", "conversione number → text");
+    assert.ok(g.columns.some((c) => c.name === "Voto" && c.type === "text"));
+    const del = await tool("delete_column", { database_id: dbId, column: "Voto" });
+    assert.equal(del.removed, "Voto");
+    g = await tool("get_page", { page_id: dbId });
+    assert.ok(!g.columns.some((c) => c.name === "Voto") && !("Voto" in g.rows[0].properties));
+  });
+
+  await t.test("viste: leggi e sostituisci; valori non validi rifiutati", async () => {
+    const ok = await tool("set_database_views", { database_id: dbId, views: [{ id: "v1", name: "Tabella", type: "table" }, { id: "v2", name: "Board", type: "board", groupBy: "Stato" }] });
+    assert.ok(ok.ok);
+    assert.equal((await tool("get_database_views", { database_id: dbId })).views.length, 2);
+    assert.ok((await tool("set_database_views", { database_id: dbId, views: [{ id: "v1", name: "x", type: "boh" }] })).error);
+    assert.ok((await tool("set_database_views", { database_id: dbId, views: [{ id: "v1", name: "a", type: "table" }, { id: "v1", name: "b", type: "table" }] })).error, "id duplicati");
+    // rinominare la colonna segue nelle viste
+    await tool("update_column", { database_id: dbId, column: "Stato", name: "Fase" });
+    assert.equal((await tool("get_database_views", { database_id: dbId })).views[0].groupBy, undefined);
+    assert.equal((await tool("get_database_views", { database_id: dbId })).views[1].groupBy, "Fase");
+  });
+
+  let a = "", b = "", c = "";
+  await t.test("sposta e riordina pagine", async () => {
+    const root = (await tool("create_page", { workspace_id: wsA.id, title: `Radice ${stamp}` })).id;
+    a = (await tool("create_page", { workspace_id: wsA.id, parent_id: root, title: "A" })).id;
+    b = (await tool("create_page", { workspace_id: wsA.id, parent_id: root, title: "B" })).id;
+    c = (await tool("create_page", { workspace_id: wsA.id, title: "C fuori" })).id;
+    await tool("reorder_pages", { parent_id: root, ordered_ids: [b, a] });
+    let g = await tool("get_page", { page_id: root });
+    assert.deepEqual(g.subpages.map((x) => x.title), ["B", "A"]);
+    await tool("move_page", { page_id: c, parent_id: root, before_id: b });
+    g = await tool("get_page", { page_id: root });
+    assert.deepEqual(g.subpages.map((x) => x.title), ["C fuori", "B", "A"]);
+    await tool("move_page", { page_id: c });
+    g = await tool("get_page", { page_id: root });
+    assert.deepEqual(g.subpages.map((x) => x.title), ["B", "A", "C fuori"], "senza before_id va in fondo");
+    assert.ok((await tool("move_page", { page_id: root, parent_id: a })).error, "niente cicli");
+    await tool("move_page", { page_id: c, parent_id: null });
+    assert.equal((await tool("get_page", { page_id: c })).parent_id, null);
+  });
+
+  await t.test("cestino: elimina, elenca, ripristina, elimina definitivamente", async () => {
+    const d = await tool("delete_page", { page_id: a });
+    assert.ok(d.ok);
+    assert.ok((await tool("get_page", { page_id: a })).error, "pagina nel cestino non leggibile");
+    assert.ok((await tool("list_trash", { workspace_id: wsA.id })).some((p) => p.id === a));
+    assert.ok((await tool("purge_page", { page_id: b })).error, "non si elimina definitivamente una pagina fuori dal cestino");
+    await tool("restore_page", { page_id: a });
+    assert.equal((await tool("get_page", { page_id: a })).title, "A");
+    await tool("delete_page", { page_id: a });
+    assert.ok((await tool("purge_page", { page_id: a })).ok);
+    assert.ok(!(await tool("list_trash", { workspace_id: wsA.id })).some((p) => p.id === a));
+  });
+
+  await t.test("commenti: thread, risolvi, elimina", async () => {
+    const cm = await tool("add_comment", { page_id: b, body: "primo" });
+    const rep = await tool("add_comment", { page_id: b, body: "risposta", parent_id: cm.id });
+    assert.equal(rep.parent_id, cm.id);
+    await tool("resolve_comment", { page_id: b, comment_id: cm.id });
+    const list = await tool("list_comments", { page_id: b });
+    assert.equal(list.length, 2);
+    assert.equal(list.find((x) => x.id === cm.id).resolved, true);
+    assert.ok((await tool("resolve_comment", { page_id: b, comment_id: rep.id })).error, "si risolve solo il thread");
+    await tool("delete_comment", { page_id: b, comment_id: cm.id });
+    assert.equal((await tool("list_comments", { page_id: b })).length, 0);
+  });
+
+  await t.test("versioni: elenca, leggi, ripristina", async () => {
+    await tool("update_page", { page_id: b, markdown_content: "versione uno" });
+    await tool("update_page", { page_id: b, markdown_content: "versione due" });
+    const vs = await tool("list_versions", { page_id: b });
+    assert.ok(vs.length >= 2);
+    const old = vs[vs.length - 1];
+    assert.ok((await tool("get_version", { page_id: b, version_id: old.id })).markdown.includes("versione uno"));
+    await tool("restore_version", { page_id: b, version_id: old.id });
+    assert.ok((await tool("get_page", { page_id: b })).markdown.includes("versione uno"));
+  });
+
+  await t.test("condivisione: share, permessi, unshare, visibilità, link pubblico", async () => {
+    const email = `ext-${stamp}@example.com`;
+    const G = await guestLogin(email, `Ext ${stamp}`);
+    assert.ok((await tool("share_page", { page_id: b, email })).error, "fuori dal workspace: rifiutato");
+    await db.query(`INSERT INTO workspace_members ("workspaceId", "userId", role) VALUES ($1, $2, 'EDITOR')`, [wsA.id, G.user.id]);
+    const sh = await tool("share_page", { page_id: b, email, access_level: "VIEWER" });
+    assert.equal(sh.visibility, "RESTRICTED", JSON.stringify(sh));
+    const p = await tool("get_permissions", { page_id: b });
+    assert.equal(p.visibility, "RESTRICTED");
+    assert.ok(p.shared_with.some((x) => x.email === email && x.access_level === "VIEWER"));
+    assert.equal((await call(`/api/pages/${b}`, { jar: G.jar })).status, 200, "l'invitato legge");
+    const un = await tool("unshare_page", { page_id: b, email });
+    assert.equal(un.visibility, "PRIVATE");
+    assert.equal((await call(`/api/pages/${b}`, { jar: G.jar })).status, 403);
+    await tool("set_visibility", { page_id: b, visibility: "WORKSPACE" });
+    assert.equal((await call(`/api/pages/${b}`, { jar: G.jar })).status, 200);
+    assert.ok((await tool("set_visibility", { page_id: b, visibility: "BOH" })).error);
+    const pub = await tool("set_public_link", { page_id: b });
+    assert.match(pub.public_url, /\/p\/[a-f0-9]{32}$/);
+    assert.equal((await fetch(`${BASE}/p/${pub.public_url.split("/p/")[1]}`)).status, 200);
+    await tool("set_public_link", { page_id: b, enabled: false });
+    assert.equal((await fetch(`${BASE}/p/${pub.public_url.split("/p/")[1]}`)).status, 404);
+  });
+
+  await t.test("backlink, blocco sincronizzato, file", async () => {
+    const linker = (await tool("create_page", { workspace_id: wsA.id, title: "Con link" })).id;
+    await call(`/api/pages/${linker}`, { method: "PATCH", jar: A.jar, body: { contentAppend: [{ id: "l1", type: "paragraph", content: [{ type: "pageLink", props: { pageId: b } }] }] } });
+    const bl = await tool("get_backlinks", { page_id: b });
+    assert.ok(bl.some((x) => x.id === linker));
+    const sb = await tool("create_synced_block", { workspace_id: wsA.id, markdown_content: "# Condiviso" });
+    assert.ok((await tool("get_synced_block", { synced_block_id: sb.id })).markdown.includes("Condiviso"));
+    const up = await tool("update_synced_block", { synced_block_id: sb.id, markdown_content: "Nuovo testo" });
+    assert.equal(up.version, 2);
+    const f = await tool("upload_file", { page_id: b, name: "nota.txt", mime: "text/plain", data_base64: Buffer.from("ciao").toString("base64"), append_to_page: true });
+    assert.equal(f.size, 4);
+    const dl = await fetch(BASE + f.url, { headers: { Cookie: A.jar.header() } });
+    assert.equal(await dl.text(), "ciao");
+    assert.ok((await tool("get_page", { page_id: b })).markdown.includes(f.url), "link al file in pagina");
+    assert.ok((await tool("upload_file", { page_id: b, name: "x", data_base64: Buffer.alloc(4 * 1024 * 1024 + 1).toString("base64") })).error, "oltre 4 MB rifiutato");
+  });
+
+  await t.test("permessi: un altro utente non tocca ciò che non vede", async () => {
+    const X = await guestLogin(`ext2-${stamp}@example.com`, `Ext2 ${stamp}`);
+    const tokX = (await call("/api/tokens", { method: "POST", jar: X.jar, body: { name: "x" } })).data.token;
+    for (const [name, args] of [["delete_page", { page_id: c }], ["move_page", { page_id: c, parent_id: null }], ["list_comments", { page_id: c }], ["add_column", { database_id: dbId, name: "Z", type: "text" }], ["list_versions", { page_id: c }]]) {
+      const r = (await jsonrpc(tokX, "tools/call", { name, arguments: args })).data.result;
+      assert.equal(r.isError, true, `${name} negato a chi non è nel workspace`);
+    }
   });
 });
 

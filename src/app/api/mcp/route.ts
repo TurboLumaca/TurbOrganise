@@ -46,9 +46,9 @@ async function handle(msg: Rpc, user: McpUser, baseUrl: string): Promise<object 
       return ok({
         protocolVersion: SUPPORTED_VERSIONS.includes(asked) ? asked : SUPPORTED_VERSIONS[0],
         capabilities: { tools: {} },
-        serverInfo: { name: "turborganise", version: "2.0.0" },
+        serverInfo: { name: "turborganise", version: "2.1.0" },
         instructions:
-          "NClone è il tuo spazio di appunti personale (pagine e database). Usa search_pages / list_databases per orientarti, get_page per leggere, create_page, append_content e update_page per scrivere. Le proprietà dei database usano il nome della colonna come chiave.",
+          "NClone è il tuo spazio di appunti personale (pagine e database). Usa search_pages / list_databases per orientarti, get_page per leggere, create_page, append_content e update_page per scrivere. Le proprietà dei database usano il nome della colonna come chiave. Per i database: add_column, update_column, delete_column, get/set_database_views. Per le pagine: move_page, reorder_pages, delete_page (cestino, reversibile), restore_page, purge_page (definitivo). Poi commenti, versioni, condivisione e permessi, link pubblico, backlink, blocchi sincronizzati e file. Le azioni irreversibili o che rendono visibile una pagina ad altri (purge_page, delete_column, set_visibility, set_public_link) vanno prima confermate con l'utente.",
       });
     }
     case "ping":
